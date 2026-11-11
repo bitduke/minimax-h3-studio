@@ -35,3 +35,7 @@ audio_cpp/
 *.gguf
 audio-v*-bin-*.tar.gz
 pika-lora
+minimax-gallery
+
+# Private YouTube credentials, authorization and publishing state
+/youtube/
