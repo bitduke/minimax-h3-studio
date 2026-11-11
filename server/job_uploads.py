@@ -28,9 +28,9 @@ def read_image(field, upload):
     )
 
 
-def read_video(upload):
-    """(bytes, suffix, (w, h), seconds) for an uploaded reference video, None when absent, raises ValueError if
-    unreadable or shorter than REF_VIDEO_MIN_SECONDS. Longer videos are trimmed to the job's length at run time."""
+def read_video(upload, field="ref_video", min_seconds=REF_VIDEO_MIN_SECONDS):
+    """(bytes, suffix, (w, h), seconds) for an uploaded video, None when absent, raises ValueError if unreadable
+    or shorter than min_seconds. Reference videos longer than the job are trimmed to its length at run time."""
     import av
 
     if not isinstance(upload, web.FileField):
@@ -46,11 +46,9 @@ def read_video(upload):
                 else float(stream.duration * stream.time_base)
             )
     except Exception:
-        raise ValueError("ref_video is not a readable video file")
-    if seconds < REF_VIDEO_MIN_SECONDS:
-        raise ValueError(
-            f"reference videos must be at least {REF_VIDEO_MIN_SECONDS:g} s long"
-        )
+        raise ValueError(f"{field} is not a readable video file")
+    if seconds < min_seconds:
+        raise ValueError(f"{field} must be at least {min_seconds:g} s long")
     suffix = Path(upload.filename or "").suffix.lower()
     return (
         data,

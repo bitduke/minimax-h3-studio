@@ -16,6 +16,7 @@ from model_catalog import (
 from server_settings import HISTORY_KINDS, MAX_SEED
 from job_views import job_view, queue_positions
 from .common import bad_request
+from job_uploads import read_video, save_upload
 from h3_jobs import ACTIVE
 
 
@@ -51,37 +52,54 @@ async def get_job(request):
     return web.json_response(job_view(job, queue_positions(store)))
 
 
+# Longest uploaded video accepted for upscaling: decoded source and output
+# frames wait in system RAM, and site jobs are at most 15 s.
+UPSCALE_UPLOAD_MAX_SECONDS = 20
+
+
+def upscale_settings(form, width, height):
+    """(upscaler, target, out_width, out_height, seed) for upscaling a width x height video; raises ValueError."""
+    upscaler = form.get("upscaler") or "seedvr2"
+    if upscaler not in UPSCALERS:
+        raise ValueError(f"upscaler must be one of {', '.join(UPSCALERS)}")
+    targets = upscale_targets(upscaler)
+    target = form.get("target") or targets[0]
+    if target not in targets:
+        raise ValueError(f"target must be one of {', '.join(targets)}")
+    short_side = min(width, height)
+    if short_side <= 0:
+        raise ValueError("the video has no picture")
+    if upscaler == "relayvsr":
+        if short_side * RELAYVSR_MODELS[target]["factor"] > RELAYVSR_MAX_SHORT_SIDE:
+            raise ValueError(f"{target} would exceed the {RELAYVSR_MAX_SHORT_SIDE} px short side limit")
+    elif short_side >= UPSCALE_TARGETS[target]:
+        raise ValueError(f"the video is already {target} or larger")
+    out_width, out_height = upscale_size(width, height, target)
+    raw_seed = (form.get("seed") or "").strip()
+    seed = int(raw_seed) % MAX_SEED if raw_seed.lstrip("-").isdigit() else random.randrange(MAX_SEED)
+    return upscaler, target, out_width, out_height, seed
+
+
+def queue(request, job):
+    worker = request.app["worker"]
+    if worker.state == "ready":
+        worker.queue.put(job["id"])
+    return web.json_response(job_view(job, queue_positions(request.app["store"])), status=201)
+
+
 async def upscale_job(request):
     """Queue an upscale of a finished video job; the new job keeps the source's prompt for display."""
-    store, worker = request.app["store"], request.app["worker"]
+    store = request.app["store"]
     source = store.get(request.match_info["id"])
     if not source:
         raise web.HTTPNotFound()
     form = await request.post()
-    upscaler = form.get("upscaler") or "seedvr2"
-    if upscaler not in UPSCALERS:
-        return bad_request(f"upscaler must be one of {', '.join(UPSCALERS)}")
-    targets = upscale_targets(upscaler)
-    target = form.get("target") or targets[0]
-    if target not in targets:
-        return bad_request(f"target must be one of {', '.join(targets)}")
     if source["status"] != "done" or not source["video"]:
         return bad_request("only finished videos can be upscaled")
-    short_side = min(source["width"], source["height"])
-    if upscaler == "relayvsr":
-        if short_side * RELAYVSR_MODELS[target]["factor"] > RELAYVSR_MAX_SHORT_SIDE:
-            return bad_request(
-                f"{target} would exceed the {RELAYVSR_MAX_SHORT_SIDE} px short side limit"
-            )
-    elif short_side >= UPSCALE_TARGETS[target]:
-        return bad_request(f"the video is already {target} or larger")
-    width, height = upscale_size(source["width"], source["height"], target)
-    raw_seed = (form.get("seed") or "").strip()
-    seed = (
-        int(raw_seed) % MAX_SEED
-        if raw_seed.lstrip("-").isdigit()
-        else random.randrange(MAX_SEED)
-    )
+    try:
+        upscaler, target, width, height, seed = upscale_settings(form, source["width"], source["height"])
+    except ValueError as exc:
+        return bad_request(str(exc))
     job = store.create(
         mode="upscale",
         source=source["id"],
@@ -94,9 +112,37 @@ async def upscale_job(request):
         seed=seed,
         refs=[],
     )
-    if worker.state == "ready":
-        worker.queue.put(job["id"])
-    return web.json_response(job_view(job, queue_positions(store)), status=201)
+    return queue(request, job)
+
+
+async def upscale_upload(request):
+    """Queue an upscale of an uploaded video (form field `video`) instead of a job of this server, so a client
+    can upscale a video this machine never made. The file is kept under uploads as the job's input_media."""
+    store, settings = request.app["store"], request.app["settings"]
+    form = await request.post()
+    try:
+        video = read_video(form.get("video"), field="video", min_seconds=0.1)
+        if video is None:
+            raise ValueError("video is required")
+        _, _, (src_width, src_height), seconds = video
+        if seconds > UPSCALE_UPLOAD_MAX_SECONDS:
+            raise ValueError(f"video must be at most {UPSCALE_UPLOAD_MAX_SECONDS} s long")
+        upscaler, target, width, height, seed = upscale_settings(form, src_width, src_height)
+    except ValueError as exc:
+        return bad_request(str(exc))
+    job = store.create(
+        mode="upscale",
+        input_media=save_upload(video, settings.uploads),
+        upscaler=upscaler,
+        preset=target,
+        prompt=(form.get("prompt") or "").strip()[:2000] or "Uploaded video",
+        width=width,
+        height=height,
+        duration=seconds,
+        seed=seed,
+        refs=[],
+    )
+    return queue(request, job)
 
 
 async def cancel_job(request):

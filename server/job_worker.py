@@ -274,15 +274,16 @@ class Worker(threading.Thread):
                 log.info("job %s done %s", job_id, result)
                 return
             if job["mode"] == "upscale":
-                source = self.store.get(job["source"])
-                if (
-                    not source
-                    or not source["video"]
-                    or not (self.settings.videos / source["video"]).is_file()
-                ):
+                # The source is a finished job of this server, or a video uploaded with the request.
+                if job["source"]:
+                    source = self.store.get(job["source"])
+                    source_path = self.settings.videos / source["video"] if source and source["video"] else None
+                else:
+                    source_path = self.settings.uploads / job["input_media"] if job["input_media"] else None
+                if not source_path or not source_path.is_file():
                     raise ValueError("the source video has been deleted")
                 paths = dict(
-                    source_path=self.settings.videos / source["video"],
+                    source_path=source_path,
                     seed=job["seed"],
                     video_path=self.settings.videos / video,
                     thumb_path=self.settings.thumbs / thumb,

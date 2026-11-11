@@ -31,6 +31,7 @@ curl --fail-with-body "$STUDIO_URL/api/presets"
 | `kind=speech` | `audio_model` | `qwen3_tts`, `voxcpm2`, `omnivoice` | `tts` |
 | `kind=asr` | `audio_model` | `qwen3_asr` | `asr` |
 | `POST /api/jobs/{id}/upscale` | `upscaler` | `seedvr2`, `flashvsr` | `upscale` |
+| `POST /api/upscale` (uploaded `video`) | `upscaler` | `seedvr2`, `flashvsr`, `relayvsr` | `upscale` |
 
 `kind` selects the submission category or history filter. `mode` is a result field determined by the server from the task and its inputs. Do not submit `kind=tts` or `kind=i2v`.
 
@@ -358,6 +359,22 @@ curl --fail-with-body "$STUDIO_URL/api/jobs/$JOB_ID/upscale" \
 | `seed` | Optional | Upscaling seed. |
 
 Returns **201 and a new job object**. The original job is unchanged. The new job has `mode=upscale` and `source` set to the original job ID. Poll the new ID and download its `video_url` when complete. Frame rate and audio come from the source video.
+
+### Upscaling an uploaded video
+
+`POST /api/upscale` takes the video itself instead of a job ID, so a client can upscale a video this machine never made (or no longer has). Same `upscaler`, `target` and `seed` fields and the same limits, plus the file and an optional label:
+
+```bash
+curl --fail-with-body "$STUDIO_URL/api/upscale" \
+  -F upscaler=relayvsr -F target=2x -F 'video=@clip.mp4' -F 'prompt=Clip label'
+```
+
+| Field | Description |
+|---|---|
+| `video` | Required file: a readable video of at most 20 seconds. Its size decides the allowed targets. |
+| `prompt` | Optional label shown in the history; not used for inference. |
+
+The response is a `mode=upscale` job with `source` null; the file is stored as its `input_media` and deleted with the job.
 
 ## 10. Querying, downloading, canceling and deleting jobs
 

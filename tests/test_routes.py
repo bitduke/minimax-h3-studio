@@ -53,3 +53,41 @@ class RoutesTests(APIAppTestCase):
             data={"upscaler": "relayvsr", "target": "4x"},
         )
         self.assertEqual(response.status, 400)
+
+    async def test_upscale_upload_queues_an_uploaded_video(self):
+        import av
+        import io
+        import numpy as np
+        from aiohttp import FormData
+
+        buf = io.BytesIO()
+        with av.open(buf, "w", format="mp4") as out:
+            stream = out.add_stream("libx264", rate=24)
+            stream.width, stream.height, stream.pix_fmt = 64, 48, "yuv420p"
+            for _ in range(24):
+                frame = av.VideoFrame.from_ndarray(np.zeros((48, 64, 3), dtype=np.uint8), format="rgb24")
+                for packet in stream.encode(frame):
+                    out.mux(packet)
+            for packet in stream.encode():
+                out.mux(packet)
+
+        def upload(**fields):
+            form = FormData()
+            for k, v in fields.items():
+                form.add_field(k, v)
+            form.add_field("video", buf.getvalue(), filename="clip.mp4", content_type="video/mp4")
+            return form
+
+        response = await self.client.post("/api/upscale", data=upload(upscaler="relayvsr", target="2x"))
+        self.assertEqual(response.status, 201, await response.text())
+        job = await response.json()
+        stored = self.store.get(job["id"])
+        self.assertEqual(stored["mode"], "upscale")
+        self.assertIsNone(stored["source"])
+        self.assertTrue((self.settings.uploads / stored["input_media"]).is_file())
+        self.assertEqual((job["width"], job["height"]), (128, 96))
+
+        response = await self.client.post("/api/upscale", data={"upscaler": "relayvsr", "target": "2x"})
+        self.assertEqual(response.status, 400)
+        response = await self.client.post("/api/upscale", data=upload(upscaler="relayvsr", target="1080p"))
+        self.assertEqual(response.status, 400)
