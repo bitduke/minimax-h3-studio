@@ -47,9 +47,9 @@ class MemoryPolicyTests(unittest.TestCase):
 
     def test_external_runtime_offloads_only_on_entry(self):
         memory, mm = policy()
-        memory.prepare(("flashvsr",))
+        memory.prepare(("pixal3d",))
         mm.unload_all_models.assert_called_once()
-        memory.prepare(("flashvsr",))
+        memory.prepare(("pixal3d",))
         mm.unload_all_models.assert_called_once()
         self.assertEqual(memory.status["action"], "retained")
 

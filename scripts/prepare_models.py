@@ -29,10 +29,6 @@ from model_catalog import (  # noqa: E402
     AUDIO_VAE,
     CLIP,
     PIXAL_FILES,
-    FLASHVSR_DIR,
-    FLASHVSR_FILES,
-    FLASHVSR_NODE,
-    FLASHVSR_REPO,
     LORAS,
     RELAYVSR_CHECKSUMS,
     RELAYVSR_MODELS,
@@ -45,9 +41,6 @@ from model_catalog import (  # noqa: E402
     MUSIC_REPO,
     MUSIC_UNET,
     MUSIC_VAE,
-    SEEDVR2_REPO,
-    SEEDVR2_UNET,
-    SEEDVR2_VAE,
     UNETS,
     VIDEO_VAE,
 )
@@ -68,8 +61,6 @@ GROUPS = (
     "fasth3",
     "image",
     "music",
-    "upscale",
-    "flashvsr",
     "relayvsr",
     "pixal3d",
     "klein",
@@ -133,17 +124,6 @@ def manifest():
             MUSIC_CLIP,
         ),
         ("music", MUSIC_REPO, f"vae/{MUSIC_VAE}", "vae", MUSIC_VAE),
-        (
-            "upscale",
-            SEEDVR2_REPO,
-            f"diffusion_models/{SEEDVR2_UNET}",
-            "diffusion_models",
-            SEEDVR2_UNET,
-        ),
-        ("upscale", SEEDVR2_REPO, f"vae/{SEEDVR2_VAE}", "vae", SEEDVR2_VAE),
-    ]
-    items += [
-        ("flashvsr", FLASHVSR_REPO, name, FLASHVSR_DIR, name) for name in FLASHVSR_FILES
     ]
     for files in RELAYVSR_MODELS.values():
         items += [
@@ -275,17 +255,6 @@ def main():
         print(
             f"\nnote: the larryvrh LoRA also needs its ComfyUI node:\n"
             f"    git clone https://github.com/larryvrh/ComfyUI-MiniMax-H3-Turbo {args.comfyui}/{LARRYVRH_NODE}"
-        )
-    if (
-        (not args.only or "flashvsr" in args.only)
-        and "flashvsr" not in args.skip
-        and not (
-            Path(args.comfyui).expanduser() / "custom_nodes" / FLASHVSR_NODE
-        ).is_dir()
-    ):
-        print(
-            f"\nnote: FlashVSR upscaling also needs its ComfyUI node:\n"
-            f"    git clone https://github.com/T8mars/{FLASHVSR_NODE} {args.comfyui}/custom_nodes/{FLASHVSR_NODE}"
         )
     if failed:
         print(

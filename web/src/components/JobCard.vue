@@ -19,14 +19,9 @@ const SPANS = { loading: [0, 0], encoding: [0, 0.05], sampling: [0.05, 0.86], de
 const PICTURE_SPANS = { loading: [0, 0], encoding: [0, 0.1], sampling: [0.1, 0.97], decoding: [0.97, 0.99], saving: [0.99, 1] }
 // Music: the text encoder writes the acoustic tokens first, which takes most of the time.
 const MUSIC_SPANS = { loading: [0, 0], composing: [0, 0.72], sampling: [0.72, 0.96], decoding: [0.96, 0.99], saving: [0.99, 1] }
-// SeedVR2: one step per temporal chunk; its VAE encode and decode take most of the time.
-const UPSCALE_SPANS = { loading: [0, 0], reading: [0, 0.25], upscaling: [0.25, 0.32], decoding: [0.32, 0.97], saving: [0.97, 1] }
-// FlashVSR streams the clip, decoding and encoding as it goes, so its chunks cover the whole run.
-const FLASHVSR_SPANS = { loading: [0, 0.03], upscaling: [0.03, 0.98], saving: [0.98, 1] }
 // RelayVSR: one step on every 15th frame, then the Flash decoder writes every frame.
 // Encoding the large output takes about half of the run and reports no progress of its own.
-const RELAYVSR_SPANS = { loading: [0, 0], reading: [0, 0.03], upscaling: [0.03, 0.17], decoding: [0.17, 0.46], saving: [0.46, 1] }
-const UPSCALER_SPANS = { flashvsr: FLASHVSR_SPANS, relayvsr: RELAYVSR_SPANS }
+const UPSCALE_SPANS = { loading: [0, 0], reading: [0, 0.03], upscaling: [0.03, 0.17], decoding: [0.17, 0.46], saving: [0.46, 1] }
 const is3D = computed(() => props.job.mode === 'i23d')
 const MESH_STAGES = { preprocessing: 'Preparing the object', structure: 'Generating structure', shape: 'Generating shape', shape_detail: 'Refining geometry', texture: 'Generating materials', meshing: 'Baking textures' }
 const MESH_SPANS = { loading: [0, 0], preprocessing: [0, .08], structure: [.08, .18], shape: [.18, .35], shape_detail: [.35, .62], texture: [.62, .85], meshing: [.85, .99], saving: [.99, 1] }
@@ -38,7 +33,7 @@ const isMusic = computed(() => props.job.mode === 't2m')
 const isUpscale = computed(() => props.job.mode === 'upscale')
 const overall = computed(() => {
   const spans = is3D.value ? MESH_SPANS : isPicture.value ? PICTURE_SPANS : isMusic.value ? MUSIC_SPANS
-    : isUpscale.value ? (UPSCALER_SPANS[props.job.upscaler] || UPSCALE_SPANS) : SPANS
+    : isUpscale.value ? UPSCALE_SPANS : SPANS
   const span = spans[props.job.stage]
   return span ? span[0] + (span[1] - span[0]) * (props.job.progress || 0) : 0
 })
@@ -58,12 +53,12 @@ const clipLength = computed(() => {
   }
   return `${frames.value ? (frames.value / 24).toFixed(1) : +(props.job.duration || 0).toFixed(1)}s`
 })
-// Per upscaler: short sides above the video's ('1080p' -> 1080) or factors within the limit ('2x' -> 2);
+// Per upscaler: the factors ('2x' -> 2) whose output stays within the short side limit;
 // picking an upscaler and a target queues the job.
 const upscalers = computed(() => {
   if (!props.job.video_url) return []
   const short = Math.min(props.job.width, props.job.height)
-  const fits = (t) => t.endsWith('x') ? parseInt(t) * short <= props.upscale.relayvsr_max_short_side : parseInt(t) > short
+  const fits = (t) => parseInt(t) * short <= props.upscale.relayvsr_max_short_side
   return (props.upscale?.upscalers || [])
     .map((u) => ({ ...u, targets: (u.targets || props.upscale.targets).filter(fits) }))
     .filter((u) => u.targets.length)

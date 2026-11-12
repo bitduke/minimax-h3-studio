@@ -9,7 +9,6 @@ from model_catalog import (
     RELAYVSR_MAX_SHORT_SIDE,
     RELAYVSR_MODELS,
     UPSCALERS,
-    UPSCALE_TARGETS,
     upscale_size,
     upscale_targets,
 )
@@ -59,7 +58,7 @@ UPSCALE_UPLOAD_MAX_SECONDS = 20
 
 def upscale_settings(form, width, height):
     """(upscaler, target, out_width, out_height, seed) for upscaling a width x height video; raises ValueError."""
-    upscaler = form.get("upscaler") or "seedvr2"
+    upscaler = form.get("upscaler") or "relayvsr"
     if upscaler not in UPSCALERS:
         raise ValueError(f"upscaler must be one of {', '.join(UPSCALERS)}")
     targets = upscale_targets(upscaler)
@@ -69,11 +68,8 @@ def upscale_settings(form, width, height):
     short_side = min(width, height)
     if short_side <= 0:
         raise ValueError("the video has no picture")
-    if upscaler == "relayvsr":
-        if short_side * RELAYVSR_MODELS[target]["factor"] > RELAYVSR_MAX_SHORT_SIDE:
-            raise ValueError(f"{target} would exceed the {RELAYVSR_MAX_SHORT_SIDE} px short side limit")
-    elif short_side >= UPSCALE_TARGETS[target]:
-        raise ValueError(f"the video is already {target} or larger")
+    if short_side * RELAYVSR_MODELS[target]["factor"] > RELAYVSR_MAX_SHORT_SIDE:
+        raise ValueError(f"{target} would exceed the {RELAYVSR_MAX_SHORT_SIDE} px short side limit")
     out_width, out_height = upscale_size(width, height, target)
     raw_seed = (form.get("seed") or "").strip()
     seed = int(raw_seed) % MAX_SEED if raw_seed.lstrip("-").isdigit() else random.randrange(MAX_SEED)

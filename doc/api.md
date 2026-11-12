@@ -30,8 +30,8 @@ curl --fail-with-body "$STUDIO_URL/api/presets"
 | `kind=3d` | None | Pixal3D | `i23d` |
 | `kind=speech` | `audio_model` | `qwen3_tts`, `voxcpm2`, `omnivoice` | `tts` |
 | `kind=asr` | `audio_model` | `qwen3_asr` | `asr` |
-| `POST /api/jobs/{id}/upscale` | `upscaler` | `seedvr2`, `flashvsr` | `upscale` |
-| `POST /api/upscale` (uploaded `video`) | `upscaler` | `seedvr2`, `flashvsr`, `relayvsr` | `upscale` |
+| `POST /api/jobs/{id}/upscale` | `upscaler` | `relayvsr` | `upscale` |
+| `POST /api/upscale` (uploaded `video`) | `upscaler` | `relayvsr` | `upscale` |
 
 `kind` selects the submission category or history filter. `mode` is a result field determined by the server from the task and its inputs. Do not submit `kind=tts` or `kind=i2v`.
 
@@ -342,20 +342,20 @@ This structural example shows only one `words` entry; actual entries depend on t
 
 Do not assume every recognition result has subtitles. Silence or missing valid alignment may produce only text/JSON. Both VibeVoice ASR variants have been removed and no longer accept new jobs.
 
-## 9. Video upscaling: SeedVR2 / FlashVSR
+## 9. Video upscaling: RelayVSR
 
 Upscaling requires a completed Studio job with a video file; no new upload is needed.
 
 ```bash
 JOB_ID='replace-with-finished-video-job-id'
 curl --fail-with-body "$STUDIO_URL/api/jobs/$JOB_ID/upscale" \
-  -F upscaler=flashvsr -F target=1080p -F seed=42
+  -F upscaler=relayvsr -F target=2x -F seed=42
 ```
 
 | Field | Default / range | Description |
 |---|---|---|
-| `upscaler` | `seedvr2`; `seedvr2` / `flashvsr` | SeedVR2 3B int8 or FlashVSR v1.1. |
-| `target` | `1080p`; `1080p` / `1440p` | Target short side, preserving aspect ratio. The source short side must be smaller than the target. |
+| `upscaler` | `relayvsr` | The only upscaler. `seedvr2` and `flashvsr` have been removed and return 400. |
+| `target` | `2x`; `2x` / `4x` | Scale factor of the output. The output short side may not exceed 2176 px (4x of 544p). |
 | `seed` | Optional | Upscaling seed. |
 
 Returns **201 and a new job object**. The original job is unchanged. The new job has `mode=upscale` and `source` set to the original job ID. Poll the new ID and download its `video_url` when complete. Frame rate and audio come from the source video.

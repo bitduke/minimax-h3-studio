@@ -289,15 +289,9 @@ class Worker(threading.Thread):
                     thumb_path=self.settings.thumbs / thumb,
                     on_progress=on_progress,
                 )
-                if job["upscaler"] == "relayvsr":
-                    result = self.engine.relayvsr_video(target=job["preset"], **paths)
-                else:
-                    upscale = (
-                        self.engine.flashvsr_video
-                        if job["upscaler"] == "flashvsr"
-                        else self.engine.upscale_video
-                    )
-                    result = upscale(width=job["width"], height=job["height"], **paths)
+                if job["upscaler"] != "relayvsr":  # a job queued before SeedVR2 and FlashVSR were removed
+                    raise ValueError("this upscaler is no longer available")
+                result = self.engine.relayvsr_video(target=job["preset"], **paths)
                 self.store.update(
                     job_id,
                     status="done",

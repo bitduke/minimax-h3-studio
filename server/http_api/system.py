@@ -19,7 +19,6 @@ from model_catalog import (
     STEPS_RANGE,
     RELAYVSR_MAX_SHORT_SIDE,
     UPSCALERS,
-    UPSCALE_TARGETS,
     upscale_targets,
     canvas_size,
     fixed_sampling,
@@ -50,8 +49,6 @@ async def health(request):
                     ("_picture_models", IMAGE_MODELS.get(getattr(worker.engine, "_picture_model", None), {}).get("label", "Picture model")),
                     ("_music", "MiniMax Music 3"),
                     ("_pixal", "Pixal3D"),
-                    ("_seedvr2", "SeedVR2"),
-                    ("_flashvsr", "FlashVSR"),
                     ("_relayvsr", "RelayVSR"),
                 )
                 if getattr(worker.engine, attr, None) is not None
@@ -121,7 +118,7 @@ async def presets(request):
                 "models": music_model_info(),
             },
             "upscale": {
-                "targets": list(UPSCALE_TARGETS),
+                "targets": upscale_targets(),
                 "relayvsr_max_short_side": RELAYVSR_MAX_SHORT_SIDE,
                 "upscalers": [
                     {

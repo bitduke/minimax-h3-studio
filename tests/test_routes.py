@@ -25,12 +25,17 @@ class RoutesTests(APIAppTestCase):
         self.store.update(source["id"], status="done")
         response = await self.client.post(
             f"/api/jobs/{source['id']}/upscale",
-            data={"upscaler": "flashvsr", "target": "1080p"},
+            data={},
         )
         self.assertEqual(response.status, 201, await response.text())
         upscale = await response.json()
         self.assertEqual(upscale["source"], source["id"])
-        self.assertEqual(upscale["upscaler"], "flashvsr")
+        self.assertEqual((upscale["upscaler"], upscale["preset"]), ("relayvsr", "2x"))
+        response = await self.client.post(
+            f"/api/jobs/{source['id']}/upscale",
+            data={"upscaler": "flashvsr", "target": "1080p"},
+        )
+        self.assertEqual(response.status, 400)
         response = await self.client.post(
             f"/api/jobs/{source['id']}/upscale",
             data={"upscaler": "relayvsr", "target": "4x"},

@@ -7,7 +7,7 @@ from engine_errors import MemoryPressure
 
 log = logging.getLogger("h3.memory")
 MIB = 1024**2
-EXTERNAL_TASKS = {"flashvsr", "pixal3d", "audio_cpp", "llm"}
+EXTERNAL_TASKS = {"pixal3d", "audio_cpp", "llm"}
 
 
 def is_memory_error(exc, mm=None):
@@ -69,8 +69,8 @@ class MemoryPolicy:
         changed = self.task != task
         action = "retained"
         if changed and task[0] in EXTERNAL_TASKS:
-            # Mesh and FlashVSR kernels allocate outside DynamicVRAM. Leave the
-            # CPU objects cached, but give these runtimes the GPU on entry.
+            # These runtimes allocate outside DynamicVRAM. Leave the CPU objects
+            # cached, but give them the GPU on entry.
             mm.unload_all_models()
             gc.collect()
             mm.soft_empty_cache()

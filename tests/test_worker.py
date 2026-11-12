@@ -38,8 +38,6 @@ class WorkerTests(APIAppTestCase):
             "generate_image",
             "generate_music",
             "generate_3d",
-            "upscale_video",
-            "flashvsr_video",
             "relayvsr_video",
         )
         engine = SimpleNamespace(
@@ -66,20 +64,6 @@ class WorkerTests(APIAppTestCase):
                         "remove_background": True,
                     }
                 },
-            ),
-            (
-                "upscale",
-                "upscale_video",
-                "video",
-                self.settings.videos,
-                {"source": source["id"]},
-            ),
-            (
-                "upscale",
-                "flashvsr_video",
-                "video",
-                self.settings.videos,
-                {"source": source["id"], "upscaler": "flashvsr"},
             ),
             (
                 "upscale",

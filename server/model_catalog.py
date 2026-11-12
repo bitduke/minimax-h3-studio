@@ -214,42 +214,7 @@ MUSIC = {
 }
 MUSIC_DURATION_RANGE = (10, 300)
 
-# Upscaling finished videos: SeedVR2 3B with the settings of ComfyUI's SeedVR2 video upscale template
-# (one euler step, lanczos pre-resize, no color correction). Two departures: the template samples the whole
-# clip at once, here it is split into temporal chunks sized to free VRAM, overlapping by two latent frames
-# that are crossfaded; and the template's VAEEncodeTiled / VAEDecodeTiled at 512 px are replaced by the plain
-# VAE nodes, whose SeedVR2 path sizes the work from measured memory figures and runs whole frames when they
-# fit (tiling itself only when not). The forced 512 px tiles made a 10 s 1080p clip spend 480 of 510 s in the VAE.
-SEEDVR2_REPO = "Comfy-Org/SeedVR2"
-SEEDVR2_UNET = "seedvr2_3b_int8_convrot.safetensors"
-SEEDVR2_VAE = "seedvr2_ema_vae_fp16.safetensors"
-UPSCALE = {
-    "steps": 1,
-    "cfg": 1.0,
-    "sampler": "euler",
-    "scheduler": "simple",
-    "color": "none",
-    "overlap": 2,
-}
-# FlashVSR v1.1 through T8star's FlashVSR+ node (custom_nodes/Comfyui-Flashvsr-Plus-T8), which streams the
-# source mp4 through the one-step DiT in chunks, decodes with the Tiny (TC) decoder and copies the source audio.
-# The node's defaults otherwise (temporal compression 4, decode every 28 latent frames, no color correction);
-# int8 ConvRot DiT through comfy_kitchen. Its pipeline lives on the CPU between jobs.
-FLASHVSR_REPO = "t8star/Flashvsr-Plus-Comfy"
-FLASHVSR_NODE = "Comfyui-Flashvsr-Plus-T8"
-FLASHVSR_DIR = "flashvsr_plus"  # under models/
-FLASHVSR_FILES = (
-    "v1/dit_int8_convrot.safetensors",
-    "v1/LQ_proj_in.ckpt",
-    "TCDecoder.ckpt",
-)
-FLASHVSR = {
-    "mode": "v1",
-    "precision": "int8_convrot",
-    "attention": "auto",
-    "decoder": "tiny",
-}
-# RelayVSR with the settings of the workflow attached to ComfyUI's PR #17511: the source goes in at its native
+# Upscaling finished videos: RelayVSR with the settings of the workflow attached to ComfyUI's PR #17511: the source goes in at its native
 # size and the checkpoint decides the factor. One euler step on every 15th frame, then the Flash decoder restores
 # all frames from those latents and the source frames. Needs comfy_kitchen's window_attention (0.2.41+).
 # Natively sized output has no room for a target resolution, so its targets are the factors.
@@ -282,13 +247,7 @@ RELAYVSR = {
 # Largest output short side: 4x of 544p. Decoded frames sit in system RAM until they are encoded.
 RELAYVSR_MAX_SHORT_SIDE = 2176
 # Upscalers a finished video can go through.
-UPSCALERS = {
-    "seedvr2": {"label": "SeedVR2 3B"},
-    "flashvsr": {"label": "FlashVSR v1.1"},
-    "relayvsr": {"label": "RelayVSR"},
-}
-# Target short side of each upscale choice.
-UPSCALE_TARGETS = {"1080p": 1080, "1440p": 1440}
+UPSCALERS = {"relayvsr": {"label": "RelayVSR"}}
 
 # Keyframe tags the I2VA prompts in the repo and the ComfyUI docs open with.
 I2V_PREFIX = (
@@ -367,49 +326,30 @@ def music_model_info():
     }
 
 
-def upscale_targets(upscaler):
-    """The targets an upscaler offers: fixed short sides, or RelayVSR's native factors."""
-    return list(RELAYVSR_MODELS if upscaler == "relayvsr" else UPSCALE_TARGETS)
+def upscale_targets(upscaler="relayvsr"):
+    """The targets an upscaler offers: RelayVSR's native factors."""
+    return list(RELAYVSR_MODELS)
 
 
-def upscale_model_info(upscaler="seedvr2", target=None):
-    """What an upscale job runs on, as shown to users."""
-    if upscaler == "relayvsr":
-        files = RELAYVSR_MODELS.get(target, RELAYVSR_MODELS["2x"])
-        return {
-            "unet": files["unet"],
-            "lora": None,
-            "lora_strength": None,
-            "steps": RELAYVSR["steps"],
-            "sampler": RELAYVSR["sampler"],
-            "vae": files["vae"],
-        }
-    if upscaler == "flashvsr":
-        return {
-            "unet": "flashvsr_v1.1_dit_int8_convrot",
-            "lora": None,
-            "lora_strength": None,
-            "steps": 1,
-            "sampler": None,
-            "vae": "TCDecoder",
-        }
+def upscale_model_info(upscaler="relayvsr", target=None):
+    """What an upscale job runs on, as shown to users; None for a retired upscaler (old jobs keep their own record)."""
+    if upscaler != "relayvsr":
+        return None
+    files = RELAYVSR_MODELS.get(target, RELAYVSR_MODELS["2x"])
     return {
-        "unet": SEEDVR2_UNET,
+        "unet": files["unet"],
         "lora": None,
         "lora_strength": None,
-        "steps": UPSCALE["steps"],
-        "sampler": UPSCALE["sampler"],
-        "vae": SEEDVR2_VAE,
+        "steps": RELAYVSR["steps"],
+        "sampler": RELAYVSR["sampler"],
+        "vae": files["vae"],
     }
 
 
 def upscale_size(width, height, target):
-    """Width/height of a `width`×`height` video at `target`: a native factor, or a short side with both even (H.264)."""
-    if target in RELAYVSR_MODELS:
-        factor = RELAYVSR_MODELS[target]["factor"]
-        return width * factor, height * factor
-    scale = UPSCALE_TARGETS[target] / min(width, height)
-    return max(2, round(width * scale / 2) * 2), max(2, round(height * scale / 2) * 2)
+    """Width/height of a `width`×`height` video at `target`, a native factor."""
+    factor = RELAYVSR_MODELS[target]["factor"]
+    return width * factor, height * factor
 
 
 def image_size(ratio):

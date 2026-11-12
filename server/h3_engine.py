@@ -18,7 +18,7 @@ from audio_catalog import native_id as audio_native_id
 from pipelines import audio_cpp, llm
 from llm_runtime import StrataServer
 from model_catalog import AUDIO_VAE, CLIP, DEFAULT_LORAS, LORAS, VIDEO_VAE, unet_file
-from pipelines import video, picture, music, seedvr2, flashvsr, relayvsr, pixal, media
+from pipelines import video, picture, music, relayvsr, pixal, media
 
 
 class H3Engine:
@@ -33,8 +33,6 @@ class H3Engine:
         self._moss = None
         self._picture_model = self._picture_models = None
         self._music = None
-        self._seedvr2 = None
-        self._flashvsr = None
         self._relayvsr = None
         self._pixal = None
         self._cancel = False
@@ -142,11 +140,9 @@ class H3Engine:
         if self.llm is not None:
             self.llm.stop()
         self.memory.reset()
-        if self._flashvsr is not None:
-            self._flashvsr.release()
         self._models.clear()
         self.base = self.unet = self.family = None
-        self._moss = self._music = self._seedvr2 = self._flashvsr = self._relayvsr = self._pixal = None
+        self._moss = self._music = self._relayvsr = self._pixal = None
         self._picture_model = self._picture_models = None
         self.mm.unload_all_models()
         gc.collect()
@@ -325,36 +321,6 @@ class H3Engine:
             duration=duration,
             seed=seed,
             audio_path=audio_path,
-            on_progress=on_progress,
-        )
-
-    def upscale_video(
-        self, *, source_path, width, height, seed, video_path, thumb_path, on_progress
-    ):
-        self._prepare_task(("seedvr2",))
-        return seedvr2.upscale_video(
-            self,
-            source_path=source_path,
-            width=width,
-            height=height,
-            seed=seed,
-            video_path=video_path,
-            thumb_path=thumb_path,
-            on_progress=on_progress,
-        )
-
-    def flashvsr_video(
-        self, *, source_path, width, height, seed, video_path, thumb_path, on_progress
-    ):
-        self._prepare_task(("flashvsr",))
-        return flashvsr.flashvsr_video(
-            self,
-            source_path=source_path,
-            width=width,
-            height=height,
-            seed=seed,
-            video_path=video_path,
-            thumb_path=thumb_path,
             on_progress=on_progress,
         )
 
