@@ -22,13 +22,15 @@ Ask for the following together, reuse answers already given, and record them in 
 
 The two video modes:
 
-| Mode | How it works | 5 s at 768p | Trade-off |
+| Mode | Default model (`lora`) & how it works | 5 s at 768p | Trade-off |
 | --- | --- | --- | --- |
-| **Reference mode** (default) | `fasth3-omniref`; each job receives the frozen character and location images as `ref_image` and composes the shot itself | ~67 s | Identity is held by the references throughout the shot; the model decides the exact framing |
-| **Fast mode** | `larryvrh-v4-sparse` (4 steps, all-step sparse attention); each job starts from a first frame, either the previous clip's last frame or a Ming-composed picture | ~38 s | About 1.8× faster and gives exact control of the opening frame, but identity, cast and set are only as good as each first frame: it depends heavily on the image model composing every shot correctly |
+| **Reference mode** (default) | `pika-flex-ref2va-sparse-all` (6-step Pika H3 Flex LoRA, all-step sparse attention); each job receives the frozen character and location images as `ref_image` and composes the shot itself | ~50 s | Identity is held by the references throughout the shot; the model decides the exact framing |
+| **Fast mode** (non-reference) | `larryvrh-v4-sparse` (4-step turbo LoRA, all-step sparse attention); each job starts from a first frame, either the previous clip's last frame or a Ming-composed picture | ~38 s | Faster and gives exact control of the opening frame, but identity, cast and set are only as good as each first frame: it depends heavily on the image model composing every shot correctly |
 
-Recommend reference mode unless the user asks for speed above all. Within a fast-mode film, a single shot the
-image model cannot compose reliably may still be rendered in reference mode (section 7).
+Unless the user explicitly specifies another video model, always use **`larryvrh-v4-sparse`** for non-reference video
+jobs (`t2v` / `i2v` / `fl2v`) and **`pika-flex-ref2va-sparse-all`** for reference video jobs (`r2v`). Recommend
+reference mode unless the user asks for speed above all. Within a fast-mode film, a single shot the image model
+cannot compose reliably may still be rendered in reference mode with `pika-flex-ref2va-sparse-all` (section 7).
 
 Recommend a specific visual direction with a reason rather than offering only a list of styles. For example,
 a folklore adventure may suit stylized animation and a present-day suspense story may suit cinematic realism.
@@ -457,13 +459,14 @@ Do not send sampler/steps overrides in either mode: both model choices use their
 
 ### Reference mode
 
-Use `lora=fasth3-omniref` for every segment, `resolution=768p` unless confirmed otherwise, the confirmed
-aspect ratio and the frozen references.
+Use `lora=pika-flex-ref2va-sparse-all` (the 6-step Pika H3 Flex ref2va LoRA with all-step Sol-Attn sparse
+attention) for every segment unless the user explicitly specifies another model, with `resolution=768p` unless
+confirmed otherwise, the confirmed aspect ratio and the frozen references.
 
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
   -F 'prompt=<prompts/video/S001.txt' \
-  -F resolution=768p -F lora=fasth3-omniref -F aspect_ratio=16:9 -F duration=10 \
+  -F resolution=768p -F lora=pika-flex-ref2va-sparse-all -F aspect_ratio=16:9 -F duration=10 \
   -F ref_image=@refs/characters/lin.png \
   -F ref_image=@refs/locations/workshop.png
 ```
@@ -475,10 +478,11 @@ The image list must match the prompt; do not rely on filenames to convey referen
 Multiple ready segments may be submitted together: each is a separate `POST`, and the server queues them
 FIFO on one GPU worker. Finish reference dependencies first; independent segments can be queued immediately.
 
-### Fast mode
+### Fast mode (non-reference)
 
-Use `lora=larryvrh-v4-sparse` (the 4-step turbo LoRA with all-step Sol-Attn sparse attention) for every segment,
-`resolution=768p` unless confirmed otherwise, `aspect_ratio=image` and the segment's selected first frame as `image`.
+Use `lora=larryvrh-v4-sparse` (the 4-step turbo LoRA with all-step Sol-Attn sparse attention) for every
+non-reference segment unless the user explicitly specifies another model, with `resolution=768p` unless confirmed
+otherwise, `aspect_ratio=image` and the segment's selected first frame as `image`.
 
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
@@ -573,13 +577,13 @@ a few candidates if needed, keep the rejected ones in `refs/candidates/` and rec
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
   -F 'prompt=<prompts/video/S00_opening.txt' \
-  -F resolution=768p -F lora=<fl2va choice of the film's model family> -F aspect_ratio=image -F duration=5 \
+  -F resolution=768p -F lora=larryvrh-v4-sparse -F aspect_ratio=image -F duration=5 \
   -F image=@cover.png
 ```
 
-Use the first-frame (fl2va) choice of the film's model family so the look matches: `fasth3-v2` for a
-reference-mode (FastH3 OmniRef) film, `larryvrh-v4-sparse` for a fast-mode film, `pika-flex-fl2va-sparse-all`
-for a Pika H3 Flex film. `duration` is 3–5 seconds;
+Because the animated opening is a non-reference first-frame (`fl2va`) shot, default to `lora=larryvrh-v4-sparse`
+unless the user explicitly requests another video model (such as `pika-flex-fl2va-sparse-all` or `fasth3-v2`).
+`duration` is 3–5 seconds;
 the frame count snaps to the 17k+5 grid as usual. The prompt starts from `<Picture 1>` (the server adds the
 keyframe tag if it is missing), describes the cover in one sentence and then one continuous shot with no cut:
 
