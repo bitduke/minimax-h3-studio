@@ -93,6 +93,9 @@ render_unit() {
   unit=${unit//@STRATA_TIMEOUT@/${H3_STRATA_TIMEOUT:-1800}}
   unit=${unit//@HOST@/${H3_HOST:-0.0.0.0}}
   unit=${unit//@PORT@/$PORT}
+  unit=${unit//@HTTPS@/${H3_HTTPS:-}}
+  unit=${unit//@HTTPS_PORT@/${H3_HTTPS_PORT:-8443}}
+  unit=${unit//@TLS_HOSTS@/${H3_TLS_HOSTS:-}}
   unit=${unit//@COMFY_ARGS@/$comfy_args}
   unit=${unit//@ACTIVATE@/$activate}
   unit=${unit//@PYTHON@/$python}
@@ -188,3 +191,8 @@ fi
 [ "$TARGET" = server ] || deploy_web
 [ "$TARGET" = web ] || deploy_server
 echo "==> done: http://${HOST#*@}:$PORT"
+case "${H3_HTTPS:-}" in
+  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn])
+    echo "==> HTTPS: https://${HOST#*@}:${H3_HTTPS_PORT:-8443} (CA cert: http://${HOST#*@}:$PORT/ca.crt)"
+    ;;
+esac

@@ -1,6 +1,7 @@
 """Environment-backed server configuration and data paths; no process-wide mutable state."""
 
 import os
+import re
 import shlex
 from dataclasses import dataclass
 from pathlib import Path
@@ -9,6 +10,13 @@ ROOT = Path(__file__).resolve().parent.parent
 MAX_SEED = 2**48
 MAX_PROMPT = 20000
 DURATION_RANGE = (2.0, 15.0)
+
+
+def _env_flag(name, default=False):
+    raw = os.environ.get(name)
+    if raw is None or not raw.strip():
+        return default
+    return raw.strip().lower() in ("1", "true", "yes", "on")
 HISTORY_KINDS = {
     "video": ("t2v", "i2v", "fl2v", "r2v", "upscale"),
     "image": ("t2i", "i2i"),
@@ -27,6 +35,9 @@ class ServerSettings:
     web_dist: Path
     host: str = "0.0.0.0"
     port: int = 8190
+    https_enabled: bool = False
+    https_port: int = 8443
+    tls_hosts: tuple = ()
     audio_cpp_dir: Path | None = None
     audio_cpp_port: int = 8191
     audio_cpp_threads: int = 8
@@ -50,6 +61,9 @@ class ServerSettings:
             web_dist=Path(os.environ.get("H3_WEB_DIST", ROOT / "web_dist")).expanduser().resolve(),
             host=os.environ.get("H3_HOST", "0.0.0.0"),
             port=int(os.environ.get("H3_PORT", "8190")),
+            https_enabled=_env_flag("H3_HTTPS", False),
+            https_port=int(os.environ.get("H3_HTTPS_PORT") or "8443"),
+            tls_hosts=tuple(h for h in re.split(r"[\s,]+", os.environ.get("H3_TLS_HOSTS", "").strip()) if h),
             audio_cpp_dir=Path(os.environ['H3_AUDIOCPP_DIR']).expanduser().resolve() if os.environ.get('H3_AUDIOCPP_DIR') else None,
             audio_cpp_port=int(os.environ.get('H3_AUDIOCPP_PORT', '8191')),
             audio_cpp_threads=int(os.environ.get('H3_AUDIOCPP_THREADS', '8')),
@@ -109,6 +123,10 @@ class ServerSettings:
     @property
     def models3d(self):
         return self.data / "models3d"
+
+    @property
+    def tls_dir(self):
+        return self.data / "tls"
 
     def prepare_directories(self):
         for path in (

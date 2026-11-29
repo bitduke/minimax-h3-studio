@@ -179,6 +179,9 @@ Everything machine-specific lives in `.env` (git-ignored; never commit it). `.en
 | `H3_SERVICE_USER` | | SSH user | User the service runs as |
 | `H3_SERVICE` | | `h3-server` | systemd unit name |
 | `H3_HOST` / `H3_PORT` | | `0.0.0.0` / `8190` | Address the server listens on |
+| `H3_HTTPS` | | off | Set `1` to also serve HTTPS with a cached 100-year local Root CA (`$H3_DATA_DIR/tls/ca.crt`, downloadable at `/ca.crt`) and an auto-renewed 800-day server cert |
+| `H3_HTTPS_PORT` | | `8443` | HTTPS port used alongside `H3_PORT` when `H3_HTTPS=1` |
+| `H3_TLS_HOSTS` | | auto-detected LAN IPs | Optional comma/space-separated extra IPs or hostnames for the TLS cert SAN |
 | `H3_COMFY_ARGS` | | `--enable-triton-backend --use-sage-attention` | Extra ComfyUI CLI flags; set it empty if triton / sageattention are not installed |
 | `HF_ENDPOINT` | | `https://huggingface.co` | Hugging Face mirror for model downloads |
 | `HF_TOKEN` | | | Token for gated or private repos |

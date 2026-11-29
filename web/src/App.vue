@@ -8,6 +8,7 @@ import ConfirmDialog from './components/ConfirmDialog.vue'
 import GenerateForm from './components/GenerateForm.vue'
 import JobCard from './components/JobCard.vue'
 import ModeNav from './components/ModeNav.vue'
+import TransportControls from './components/TransportControls.vue'
 import { generationModes, historyForMode, initialMode } from './generationModes'
 import Logo from './components/Logo.vue'
 
@@ -182,10 +183,13 @@ onUnmounted(() => {
       <Logo :size="24" :live="!!health?.running" />
       <span>MiniMax-H3 Studio</span>
     </div>
-    <span class="status" :class="status.tone" role="status">
-      <i v-if="status.tone" />
-      <span class="status-text" :title="status.text">{{ status.text }}</span>
-    </span>
+    <div class="top-right">
+      <TransportControls :transport="health?.transport" />
+      <span class="status" :class="status.tone" role="status">
+        <i v-if="status.tone" />
+        <span class="status-text" :title="status.text">{{ status.text }}</span>
+      </span>
+    </div>
   </header>
 
   <main class="layout" :style="{ '--viewport-height': viewportHeight || undefined }">
@@ -291,6 +295,7 @@ onUnmounted(() => {
   border-bottom: 1px solid var(--line);
 }
 .brand { display: flex; flex: none; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; }
+.top-right { display: flex; min-width: 0; align-items: center; gap: 10px; }
 .status { display: inline-flex; min-width: 0; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); }
 .status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .status i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }

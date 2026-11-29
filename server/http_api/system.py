@@ -36,6 +36,7 @@ log = logging.getLogger("h3")
 
 async def health(request):
     worker = request.app["worker"]
+    settings = request.app["settings"]
     return web.json_response(
         {
             "state": worker.state,
@@ -58,7 +59,27 @@ async def health(request):
             "audio_cpp": worker.engine.audio_cpp.status if getattr(worker.engine, "audio_cpp", None) else None,
             "llm": worker.engine.llm.status if getattr(worker.engine, "llm", None) else None,
             "memory": dict(worker.engine.memory.status) if hasattr(worker.engine, "memory") else None,
+            "transport": {
+                "http_port": settings.port,
+                "https_port": settings.https_port if settings.https_enabled else None,
+                "ca_url": "/ca.crt" if settings.https_enabled else None,
+            },
         }
+    )
+
+
+async def ca_cert(request):
+    settings = request.app["settings"]
+    path = settings.tls_dir / "ca.crt"
+    if not settings.https_enabled or not path.is_file():
+        raise web.HTTPNotFound()
+    return web.Response(
+        body=path.read_bytes(),
+        headers={
+            "Content-Type": "application/x-x509-ca-cert",
+            "Content-Disposition": 'inline; filename="minimax-h3-studio-ca.crt"',
+            "Cache-Control": "no-store",
+        },
     )
 
 

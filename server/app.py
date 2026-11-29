@@ -1,6 +1,8 @@
 """MiniMax-H3 Studio HTTP entry point and application wiring."""
 
+import asyncio
 import logging
+import signal
 from aiohttp import web
 from h3_engine import H3Engine
 from h3_jobs import JobStore
@@ -8,6 +10,7 @@ from model_catalog import LEGACY_PRESETS
 from server_settings import ServerSettings
 from job_worker import Worker
 from http_api import system, jobs, submissions, frontend, video_exports
+from tls_certs import build_ssl_context
 
 
 def make_app(settings=None, engine=None, *, start_worker=True):
@@ -26,6 +29,7 @@ def make_app(settings=None, engine=None, *, start_worker=True):
     app["settings"], app["store"], app["worker"] = settings, store, worker
     video_exports.setup(app)
     app.router.add_get("/api/health", system.health)
+    app.router.add_get("/ca.crt", system.ca_cert)
     app.router.add_get("/api/presets", system.presets)
     app.router.add_get("/api/jobs", jobs.list_jobs)
     app.router.add_post("/api/jobs", submissions.create_job)
@@ -58,6 +62,35 @@ def make_app(settings=None, engine=None, *, start_worker=True):
     return app
 
 
+async def run_server(app, settings):
+    log = logging.getLogger("h3")
+    runner = web.AppRunner(app, access_log=None)
+    await runner.setup()
+    try:
+        http_site = web.TCPSite(runner, settings.host, settings.port)
+        await http_site.start()
+        log.info("listening on http://%s:%d", settings.host, settings.port)
+
+        if settings.https_enabled:
+            if settings.https_port == settings.port:
+                raise ValueError("H3_HTTPS_PORT must differ from H3_PORT")
+            ssl_context = build_ssl_context(settings.tls_dir, extra_hosts=settings.tls_hosts)
+            https_site = web.TCPSite(runner, settings.host, settings.https_port, ssl_context=ssl_context)
+            await https_site.start()
+            log.info("listening on https://%s:%d (CA cert at /ca.crt)", settings.host, settings.https_port)
+
+        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            try:
+                loop.add_signal_handler(sig, stop.set)
+            except NotImplementedError:
+                pass
+        await stop.wait()
+    finally:
+        await runner.cleanup()
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
@@ -67,4 +100,7 @@ if __name__ == "__main__":
         raise SystemExit("set H3_COMFYUI to the ComfyUI checkout")
     app = make_app(settings)
     app["worker"].engine.bootstrap()
-    web.run_app(app, host=settings.host, port=settings.port, access_log=None)
+    try:
+        asyncio.run(run_server(app, settings))
+    except KeyboardInterrupt:
+        pass
