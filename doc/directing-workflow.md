@@ -25,7 +25,7 @@ The two video modes:
 | Mode | How it works | 5 s at 768p | Trade-off |
 | --- | --- | --- | --- |
 | **Reference mode** (default) | `fasth3-omniref`; each job receives the frozen character and location images as `ref_image` and composes the shot itself | ~67 s | Identity is held by the references throughout the shot; the model decides the exact framing |
-| **Fast mode** | `larryvrh-v4-sparse` (4 steps, all-step sparse attention); each job starts from a first frame, either the previous clip's last frame or a Qwen-composed picture | ~38 s | About 1.8× faster and gives exact control of the opening frame, but identity, cast and set are only as good as each first frame: it depends heavily on the image model composing every shot correctly |
+| **Fast mode** | `larryvrh-v4-sparse` (4 steps, all-step sparse attention); each job starts from a first frame, either the previous clip's last frame or a Ming-composed picture | ~38 s | About 1.8× faster and gives exact control of the opening frame, but identity, cast and set are only as good as each first frame: it depends heavily on the image model composing every shot correctly |
 
 Recommend reference mode unless the user asks for speed above all. Within a fast-mode film, a single shot the
 image model cannot compose reliably may still be rendered in reference mode (section 7).
@@ -51,7 +51,7 @@ outputs/<title>/
   refs/characters/          fixed character images and explicit costume/age variants
   refs/locations/           fixed empty sets and consistent views of them
   refs/shots/               reference mode: optional compositions derived from the fixed references
-  refs/firstframes/         fast mode: selected first frame of every segment (Qwen-composed or chained)
+  refs/firstframes/         fast mode: selected first frame of every segment (Ming-composed or chained)
   refs/candidates/          unselected image candidates
   frames/                   fast mode: last frames extracted from accepted clips for chaining
   prompts/images/           exact reference-image generation/edit prompts
@@ -105,7 +105,7 @@ Each storyboard entry must contain:
 - Segment ID, requested seconds, expected frames, actual seconds and position in the final edit.
 - Story purpose and new information; reference IDs for cast, location and any essential prop.
 - Fast mode only: first-frame source, `chain:<previous segment ID>` (the previous accepted clip's last frame)
-  or `compose` (a new Qwen first frame, listing the character and location references it is built from).
+  or `compose` (a new Ming first frame, listing the character and location references it is built from).
 - Opening state: character placement, gaze, pose, prop ownership, movement, light and camera orientation.
   In fast mode this is the first frame; for a chained segment it is whatever the previous clip actually ends on.
 - Composition: shot size, viewpoint, lens feel, foreground/midground/background, focus and motivated camera move.
@@ -173,7 +173,7 @@ In fast mode, decide for every join whether it is **continuous** or a **cut**:
   or blurred to carry identity, do not force continuity: the next segment would invent the missing person. Make it
   a cut with a composed first frame instead, and accept the small discontinuity.
 - **Cut** (new angle, new location, time jump, or a character who must stay recognisable but whose framing
-  changes): compose a new first frame with Qwen from the frozen references (section 4).
+  changes): compose a new first frame with Ming from the frozen references (section 4).
 
 Limit chains to about three or four consecutive segments. Every generation re-encodes the picture, and faces,
 textures and costume details drift a little each time. Break a long continuous scene with a motivated cut to a
@@ -183,8 +183,8 @@ freshly composed frame (a reaction shot, insert or reverse angle) to re-anchor i
 
 **Lock character appearance first. Lock each location before rendering a video set there.**
 In reference mode these images go to the video jobs. In fast mode they are not sent to the video model; they
-are the inputs from which Qwen composes each segment's first frame, which then carries identity and set.
-Generate references with Studio's current picture models; a casting video is optional, not a prerequisite.
+are the inputs from which Ming composes each segment's first frame, which then carries identity and set.
+Generate references with Ming (`ming-image-02-design`); a casting video is optional, not a prerequisite.
 This applies to both short stories and novel chapters. Principal and recurring characters need independent
 reference cards; one-off supporting characters, passersby and background crowds may be described directly
 in video prompts without separate cards. Register a stable reference if an incidental character recurs later.
@@ -196,13 +196,13 @@ The reference manifest must be searchable by stable identity/location ID, name/a
 chapter/scene applicability and local image path, alongside the generation records. Record the exact selected
 versions in each segment's job manifest.
 
-Read `GET /api/presets` for available image choices. At the time of writing:
+Use **`ming-image-02-design`** (Ming Image 0.2 Design) for all picture generation, derived views, shot
+compositions, fast-mode first frames and title covers. Do not use the other image models (`moss`,
+`flux-klein-4b`, `qwen-image-21-turbo`) in this workflow unless the user explicitly asks for them.
 
 | Model key | Reference-production use |
 | --- | --- |
-| `moss` | Text-to-image character/set concepts and posters; no image editing |
-| `flux-klein-4b` | Text-to-image and image editing for derived views or compositions |
-| `qwen-image-21-turbo` | Text-to-image and image editing; edits require `aspect_ratio=image` |
+| `ming-image-02-design` (recommended) | Text-to-image concepts, posters and multi-image editing (up to 8 inputs; edits require `aspect_ratio=image`) |
 
 Pick one coherent rendering style for both people and environments. Produce a small candidate set, inspect it,
 and select a canonical image for each required character card and location. Store the file, prompt, model, job ID, seed,
@@ -227,15 +227,15 @@ Example text-to-image request (use the confirmed aspect ratio):
 
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
-  -F kind=image -F image_model=flux-klein-4b \
+  -F kind=image -F image_model=ming-image-02-design \
   -F 'prompt=<prompts/images/location_workshop.txt' -F aspect_ratio=16:9
 ```
 
-For a derived view with Qwen, upload the canonical reference and keep its canvas:
+For a derived view with Ming, upload the canonical reference and keep its canvas:
 
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
-  -F kind=image -F image_model=qwen-image-21-turbo \
+  -F kind=image -F image_model=ming-image-02-design \
   -F 'prompt=<prompts/images/workshop_reverse.txt' -F aspect_ratio=image \
   -F ref_image=@refs/locations/workshop.png
 ```
@@ -244,7 +244,7 @@ Poll until complete and download `picture_url`. Reference prompts must describe 
 set in full, including the production's visual treatment. Do not send storyboard placeholders to the API.
 
 **Shot compositions (reference mode):** when placement is complex, derive a single composition from selected
-character and location images using an editing model (currently at most four inputs). Record what it controls
+character and location images using `ming-image-02-design` in edit mode (up to eight inputs). Record what it controls
 and verify that it has not changed faces, costume or geometry. It remains a reference, not a guaranteed first frame.
 
 Use only necessary references in a reference-mode video job: normally one or two characters plus one location;
@@ -259,12 +259,12 @@ merged or duplicated person, a missing character, a prop in the wrong hand or a 
 the clip. Inspect them as carefully as finished shots.
 
 Before any video job, fix the first frame of every segment whose source is `compose`. Use
-`qwen-image-21-turbo` in edit mode with `aspect_ratio=image`: the empty location image first (generated in the
-film's aspect ratio, it sets the canvas), then the one to three character cards in the shot (at most four inputs
+`ming-image-02-design` in edit mode with `aspect_ratio=image`: the empty location image first (generated in the
+film's aspect ratio, it sets the canvas), then the character cards in the shot (up to eight inputs
 in all). Write `prompts/images/firstframes/<segment>.txt` describing exactly the storyboard's opening state:
 
 - who is in frame and where (left/right, foreground/background, distance from camera), referring to each input
-  as "the woman from image 2" and naming her costume, so Qwen copies the right person into the right place;
+  as "the woman from image 2" and naming her costume, so Ming copies the right person into the right place;
 - pose, gaze, expression, hand positions and who holds which prop;
 - shot size, camera height and angle, lens feel and depth of field;
 - the location's light, time of day and weather as in the bible, and the production's visual treatment;
@@ -278,7 +278,7 @@ described in the first-frame prompt; they need no card.
 
 ```bash
 curl -fsS -X POST "$STUDIO_URL/api/jobs" \
-  -F kind=image -F image_model=qwen-image-21-turbo -F aspect_ratio=image \
+  -F kind=image -F image_model=ming-image-02-design -F aspect_ratio=image \
   -F 'prompt=<prompts/images/firstframes/S001.txt' \
   -F ref_image=@refs/locations/workshop.png \
   -F ref_image=@refs/characters/lin.png
@@ -287,7 +287,7 @@ curl -fsS -X POST "$STUDIO_URL/api/jobs" \
 Generate two candidates per segment, inspect them on a contact sheet and select one into
 `refs/firstframes/<segment>.png`; keep the others in `refs/candidates/`. Check each face and costume against its
 card, the set's landmarks against the location image, the cast count, prop ownership, hands and the absence of
-text. Fix a near miss with a further Qwen edit of the chosen frame ("the same picture, but she holds the lamp in
+text. Fix a near miss with a further Ming edit of the chosen frame ("the same picture, but she holds the lamp in
 her right hand") rather than recomposing from scratch. Record the inputs and their order, prompt, job ID and seed
 in `03_reference_manifest.json`. All `compose` frames are independent of each other and of the video jobs, so
 compose them all up front, before submitting video. If a shot still fails after a few candidates and a repair edit
@@ -295,7 +295,7 @@ compose them all up front, before submitting video. If a shot still fails after 
 in reference mode instead of forcing a weak frame.
 
 Chained segments get their first frame only after the previous clip is accepted (section 7). If an extracted
-last frame has a soft face, a blink or a broken hand, a light Qwen edit with the relevant character card as the
+last frame has a soft face, a blink or a broken hand, a light Ming edit with the relevant character card as the
 second input may repair it; otherwise cut to a composed frame instead.
 
 ## 5. Fix voices in the bible and repeat them in video prompts
@@ -436,7 +436,7 @@ match the frame. For a chained segment, say in one clause what was just happenin
 stopped the dial") so the movement continues rather than restarts. The first frame must not contain text either.
 Use `image` only in these jobs; do not add `ref_image` or `last_image`.
 
-The example segment above in fast mode, with its first frame composed by Qwen from the empty workshop image and
+The example segment above in fast mode, with its first frame composed by Ming from the empty workshop image and
 Lin's card, begins:
 
 ```text
@@ -551,9 +551,9 @@ Every film opens with a 3–5 second animated title shot, like the opening card 
 the references and the style are frozen, and before assembly.
 
 **Cover picture.** Write `prompts/images/cover.txt` and generate `cover.png` with Studio's picture API
-(`image_model=qwen-image-21-turbo`). Use edit mode with the frozen references as repeatable `ref_image` inputs
+(`image_model=ming-image-02-design`). Use edit mode with the frozen references as repeatable `ref_image` inputs
 so the principal character(s), costume, set and style match the film; put the location (or another image with
-the film's aspect ratio) first, because Qwen edits follow the first input's canvas (`aspect_ratio=image`).
+the film's aspect ratio) first, because Ming edits follow the first input's canvas (`aspect_ratio=image`).
 Design it as a poster that stops the scroll:
 
 - one strong, simple composition: the protagonist in a characteristic pose in the key location, with a clear
