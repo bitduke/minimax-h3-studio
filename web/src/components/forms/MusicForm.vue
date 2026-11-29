@@ -47,8 +47,8 @@ const musicEstimate = computed(() => Math.round(20 + MUSIC_SECONDS_PER_SECOND * 
 
 const canSubmit = computed(() => props.ready && !submitting.value && !!musicCaption.value.trim())
 function submit() { if (canSubmit.value) return send({ kind: 'music', prompt: musicCaption.value, lyrics: musicLyrics.value, duration: musicDuration.value }) }
-function reuse(job) {
-  musicCaption.value = job.prompt; musicLyrics.value = job.lyrics || ''; musicDuration.value = Math.round(job.duration); seed.value = String(job.seed)
+function reuse(job, { withSeed = true } = {}) {
+  musicCaption.value = job.prompt; musicLyrics.value = job.lyrics || ''; musicDuration.value = Math.round(job.duration); seed.value = withSeed && job.seed != null ? String(job.seed) : ''
 }
 defineExpose({ reuse })
 </script>

@@ -20,9 +20,9 @@ function submit() {
   if (speechMode.value === 'clone') body.append('voice_audio', reference.value)
   return send(body)
 }
-async function reuse(job) {
+async function reuse(job, { withSeed = true } = {}) {
   const o = job.audio_options || {}
-  text.value = job.prompt; speechMode.value = o.speech_mode || 'generate'; instruction.value = o.instruction || ''; language.value = o.language || 'auto'; voice.value = o.voice || 'Vivian'; referenceText.value = o.reference_text || ''; seed.value = String(job.seed)
+  text.value = job.prompt; speechMode.value = o.speech_mode || 'generate'; instruction.value = o.instruction || ''; language.value = o.language || 'auto'; voice.value = o.voice || 'Vivian'; referenceText.value = o.reference_text || ''; seed.value = withSeed && job.seed != null ? String(job.seed) : ''
   if (props.audioModel === 'omnivoice') { const parts = (o.instruction || '').split(',').map((s) => s.trim()); omniAttributes.value = Object.fromEntries((props.speech?.instruction_groups || []).map((g) => [g.id, g.values.find((v) => parts.includes(v)) || undefined])) }
   try { reference.value = job.input_media_url ? await fileFrom(job.input_media_url, job.input_media) : null } catch (e) { error.value = e.message }
 }

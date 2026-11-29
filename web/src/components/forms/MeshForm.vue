@@ -14,12 +14,12 @@ function submit() {
   if (canSubmit.value) return send({ kind: '3d', image: meshFile.value, mesh_resolution: meshResolution.value,
     texture_size: textureSize.value, remove_background: removeBackground.value })
 }
-async function reuse(job) {
+async function reuse(job, { withSeed = true } = {}) {
   try {
     meshResolution.value = job.mesh_options?.resolution || 1024
     textureSize.value = job.mesh_options?.texture_size || 2048
     removeBackground.value = job.mesh_options?.remove_background ?? true
-    seed.value = String(job.seed)
+    seed.value = withSeed && job.seed != null ? String(job.seed) : ''
     meshFile.value = await fileFrom(job.image_url, job.image)
   } catch (e) { error.value = e.message }
 }

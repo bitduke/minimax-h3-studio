@@ -98,8 +98,8 @@ async function upscaleJob(job, upscaler, target) {
   created(await api.upscale(job.id, upscaler, target))
 }
 
-async function useInComposer(method, job) {
-  await form.value?.[method](job)
+async function useInComposer(method, job, options) {
+  await form.value?.[method](job, options)
   if (compact.value) {
     settingsOpen.value = true
     await nextTick()
@@ -253,7 +253,7 @@ onUnmounted(() => {
           :upscale="upscale"
           @cancel="cancel"
           @remove="remove"
-          @reuse="useInComposer('reuse', $event)"
+          @reuse="(job, withSeed) => useInComposer('reuse', job, { withSeed })"
           @use-ref="useInComposer('useAsRef', $event)"
           @use-frame="useInComposer('useAsFrame', $event)"
           @use-audio="useInComposer('useAsAudio', $event)"

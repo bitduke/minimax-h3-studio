@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ActionStrip from './ActionStrip.vue'
 import MediaShareButton from './MediaShareButton.vue'
 import PictureViewer from './PictureViewer.vue'
+import ReuseMenu from './ReuseMenu.vue'
 import UpscaleMenu from './UpscaleMenu.vue'
 import VideoExport from './VideoExport.vue'
 import ModelPreview from './ModelPreview.vue'
@@ -194,7 +195,8 @@ onBeforeUnmount(() => observer?.disconnect())
               <button class="btn small" title="Use as the first frame" @click="emit('use-frame', job)"><PhFilmStrip :size="14" />Frame</button>
             </template>
             <UpscaleMenu v-if="upscalers.length" :upscalers="upscalers" @select="(upscaler, target) => emit('upscale', job, upscaler, target)" />
-            <button v-if="!isUpscale" class="btn small" @click="emit('reuse', job)"><PhArrowCounterClockwise :size="14" />Reuse</button>
+            <button v-if="isASR" class="btn small" @click="emit('reuse', job, false)"><PhArrowCounterClockwise :size="14" />Reuse</button>
+            <ReuseMenu v-else-if="!isUpscale" :seed="job.seed" @select="(withSeed) => emit('reuse', job, withSeed)" />
             <button class="btn icon small danger" aria-label="Delete" @click="emit('remove', job)"><PhTrash :size="14" /></button>
           </template>
         </ActionStrip>

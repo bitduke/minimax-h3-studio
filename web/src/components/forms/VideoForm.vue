@@ -194,7 +194,7 @@ function submit() {
 }
 
 // Load a past job's settings back into the form.
-function reuse(job) {
+function reuse(job, { withSeed = true } = {}) {
   const descs = loadPrompt(job.prompt, job.mode === 'r2v' ? 'r2v' : 'i2v')
   audioFile.value = null
   if (job.guide_audio_url) {
@@ -202,7 +202,7 @@ function reuse(job) {
   }
   resolution.value = job.preset
   duration.value = job.duration
-  seed.value = String(job.seed)
+  seed.value = withSeed && job.seed != null ? String(job.seed) : ''
   const choice = props.loras?.find((l) => l.id === job.lora)
   if (choice) pickGroup(choice.group)
   // After the mode watcher has reset the LoRA list for the reused job's mode.

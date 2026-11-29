@@ -27,14 +27,14 @@ const familyProps = computed(() => {
     : current.value.family === 'picture' ? { picture, aspects: props.aspects, ready, imageModel: current.value.imageModel }
       : current.value.family === 'music' ? { music, ready } : { mesh, ready }
 })
-async function route(targetMode, method, job) {
+async function route(targetMode, method, job, options) {
   mode.value = targetMode
   await nextTick()
-  return child.value?.[method]?.(job)
+  return child.value?.[method]?.(job, options)
 }
-function reuse(job) {
+function reuse(job, options) {
   const mode = job.mode === 'tts' ? audioMode(job.audio_model) : job.mode === 'asr' ? audioMode(job.audio_model, 'asr') : ['t2i', 'i2i'].includes(job.mode) ? imageMode(job.image_model) : job.mode === 'fl2v' ? 'i2v' : job.mode
-  return route(mode, 'reuse', job)
+  return route(mode, 'reuse', job, options)
 }
 function useAsEdit(job) {
   const choice = current.value.imageModel

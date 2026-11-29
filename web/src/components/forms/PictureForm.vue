@@ -31,10 +31,10 @@ function submit() {
   if (editing.value) refs.value.forEach((r) => fields.append('ref_image', r.file))
   return send(fields)
 }
-async function reuse(job) {
+async function reuse(job, { withSeed = true } = {}) {
   error.value = ''
   picPrompt.value = job.prompt
-  seed.value = String(job.seed)
+  seed.value = withSeed && job.seed != null ? String(job.seed) : ''
   picEdit.value = job.mode === 'i2i'
   if (picEdit.value) {
     try {
