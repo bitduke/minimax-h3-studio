@@ -171,32 +171,32 @@ onBeforeUnmount(() => observer?.disconnect())
           </button>
           <template v-else>
             <a v-for="(url, format) in job.transcript_urls || {}" :key="format" class="btn small" :href="url" :download="`transcript_${job.id}.${format === 'words' ? 'words.json' : format}`"><PhDownloadSimple :size="14" />{{ format === 'words' ? 'Words JSON' : format.toUpperCase() }}</a>
-            <button v-if="isSpeech && job.audio_url && job.duration <= 30" class="btn small" @click="emit('use-voice', job)"><PhSpeakerHigh :size="14" />Clone voice</button>
             <a v-if="job.model_3d_url" class="btn small" :href="job.model_3d_url" :download="`pixal3d_${job.id}.glb`"><PhDownloadSimple :size="14" />GLB</a>
             <a v-if="job.video_url" class="btn small" :href="job.video_url" :download="`h3_${job.id}.mp4`">
               <PhDownloadSimple :size="14" />Download
             </a>
             <MediaShareButton v-if="job.status === 'done' && job.video_url" :url="job.video_url" :filename="`h3_${job.id}.mp4`" mime="video/mp4" label="Save" />
-            <VideoExport v-if="job.status === 'done' && job.video_url" :job="job" />
             <a v-if="job.audio_url" class="btn small" :href="job.audio_url" :download="`${isSpeech ? 'speech' : 'music'}_${job.id}.${isSpeech ? 'wav' : 'mp3'}`">
               <PhDownloadSimple :size="14" />Download
             </a>
+            <a v-if="job.picture_url" class="btn icon small" :href="job.picture_url" :download="`${job.image_model || 'moss'}_${job.id}.png`" aria-label="Download" title="Download">
+              <PhDownloadSimple :size="14" />
+            </a>
+            <MediaShareButton v-if="job.picture_url" :url="job.picture_url" :filename="`${job.image_model || 'moss'}_${job.id}.png`" mime="image/png" label="Save" />
+            <button v-if="isASR" class="btn small" @click="emit('reuse', job, false)"><PhArrowCounterClockwise :size="14" />Reuse</button>
+            <ReuseMenu v-else-if="!isUpscale" :seed="job.seed" @select="(withSeed) => emit('reuse', job, withSeed)" />
+            <VideoExport v-if="job.status === 'done' && job.video_url" :job="job" />
+            <button v-if="isSpeech && job.audio_url && job.duration <= 30" class="btn small" @click="emit('use-voice', job)"><PhSpeakerHigh :size="14" />Clone voice</button>
             <button v-if="job.audio_url" class="btn small" title="Use as the guide audio of a video" @click="emit('use-audio', job)">
               <PhFilmStrip :size="14" />Video
             </button>
             <template v-if="job.picture_url">
-              <a class="btn icon small" :href="job.picture_url" :download="`${job.image_model || 'moss'}_${job.id}.png`" aria-label="Download" title="Download">
-                <PhDownloadSimple :size="14" />
-              </a>
-              <MediaShareButton :url="job.picture_url" :filename="`${job.image_model || 'moss'}_${job.id}.png`" mime="image/png" label="Save" />
               <button class="btn small" title="Edit this picture with Klein or Qwen" @click="emit('use-edit', job)"><PhImage :size="14" />Edit</button>
               <button class="btn small" title="Turn this picture into a 3D model" @click="emit('use-3d', job)"><PhCube :size="14" />3D</button>
               <button class="btn small" title="Use as a reference image" @click="emit('use-ref', job)"><PhUserFocus :size="14" />Reference</button>
               <button class="btn small" title="Use as the first frame" @click="emit('use-frame', job)"><PhFilmStrip :size="14" />Frame</button>
             </template>
             <UpscaleMenu v-if="upscalers.length" :upscalers="upscalers" @select="(upscaler, target) => emit('upscale', job, upscaler, target)" />
-            <button v-if="isASR" class="btn small" @click="emit('reuse', job, false)"><PhArrowCounterClockwise :size="14" />Reuse</button>
-            <ReuseMenu v-else-if="!isUpscale" :seed="job.seed" @select="(withSeed) => emit('reuse', job, withSeed)" />
             <button class="btn icon small danger" aria-label="Delete" @click="emit('remove', job)"><PhTrash :size="14" /></button>
           </template>
         </ActionStrip>
