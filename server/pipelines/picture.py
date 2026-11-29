@@ -1,7 +1,7 @@
 """Picture pipeline and helpers."""
 
 import time
-from image_models import IMAGE, image_model_info
+from image_models import IMAGE, MING_MODEL, image_model_info
 from engine_errors import Canceled
 
 
@@ -15,6 +15,8 @@ def generate_image(engine, *, image_model="moss", ref_paths=(), **kwargs):
         from .klein import generate_image as generate
     elif image_model == "qwen-image-21-turbo":
         from .qwen_image import generate_image as generate
+    elif image_model == MING_MODEL:
+        from .ming_image import generate_image as generate
     else:
         raise ValueError(f"unknown image model {image_model}")
     return generate(engine, ref_paths=ref_paths, **kwargs)

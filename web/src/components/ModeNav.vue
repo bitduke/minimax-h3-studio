@@ -18,7 +18,13 @@ const groups = computed(() => [...new Set(generationModes.map((m) => m.group))].
   </nav>
 </template>
 <style scoped>
-.mode-nav { position: sticky; top: 88px; display: flex; flex-direction: column; gap: 23px; padding: 8px 0; max-height: calc(100dvh - 112px); overflow-y: auto; }
+.mode-nav {
+  --nav-gap: 28px;
+  position: sticky; top: calc(var(--header-height) + var(--nav-gap));
+  display: flex; flex-direction: column; gap: 23px; padding: 8px 0;
+  max-height: calc(100dvh - var(--header-height) - var(--nav-gap) - var(--safe-bottom) - 24px);
+  overflow-y: auto;
+}
 .nav-heading { color: var(--text); font-size: 11px; letter-spacing: .14em; padding-left: 12px; }
 .nav-group { display: flex; flex-direction: column; gap: 4px; }
 .group-name { color: var(--muted); font-size: 9px; letter-spacing: .12em; margin: 0 12px 5px; }
@@ -30,7 +36,7 @@ button.active { background: var(--accent-soft); color: var(--accent); font-weigh
 .mobile-label { display: none; }
 button svg { flex-shrink: 0; }
 @media (max-width: 700px) {
-  .mode-nav { top: 76px; gap: 20px; }
+  .mode-nav { --nav-gap: 16px; gap: 20px; }
   .nav-heading, .group-name, button span { display: none; }
   button { justify-content: center; flex-direction: column; gap: 3px; padding: 9px 6px; }
   .mobile-label { display: block; font-size: 8px; }

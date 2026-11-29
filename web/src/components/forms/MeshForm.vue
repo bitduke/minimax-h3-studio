@@ -32,7 +32,7 @@ defineExpose({ reuse, useAs3D })
 <template>
   <form class="generation-form" @submit.prevent="submit">
 
-      <div class="field">
+      <div class="field composer-attachment">
         <label class="field-label">Source image<span class="aside">One object, fully visible</span></label>
         <ImageDrop v-model="meshFile" label="3D source image" placeholder="Drop an image or click to choose" />
         <p class="help">Use a clear photo or illustration of a single object. Transparent PNGs work too.</p>

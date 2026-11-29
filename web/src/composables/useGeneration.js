@@ -1,5 +1,8 @@
-import { reactive, ref, watch } from 'vue'
+import { inject, reactive, ref, watch } from 'vue'
 import { api } from '../api'
+
+export const COMPACT_WORKSPACE = '(max-width: 960px)'
+export const trackSubmission = Symbol('trackSubmission')
 
 // Each model family owns its draft; migrate the original combined form once.
 export function useDraft(kind, defaults) {
@@ -19,13 +22,16 @@ export async function fileFrom(url, name) {
 }
 
 export function useJobSubmission(emit) {
+  const track = inject(trackSubmission, null)
   const seed = ref('')
   const submitting = ref(false)
   const error = ref('')
   async function send(fields) {
     if (submitting.value) return
+    const compact = window.matchMedia(COMPACT_WORKSPACE).matches
     error.value = ''
     submitting.value = true
+    const finish = compact ? track?.() : null
     try {
       const form = fields instanceof FormData ? fields : new FormData()
       if (!(fields instanceof FormData)) {
@@ -34,7 +40,7 @@ export function useJobSubmission(emit) {
       if (seed.value.trim()) form.set('seed', seed.value.trim())
       emit('created', await api.create(form))
     } catch (e) { error.value = e.message }
-    finally { submitting.value = false }
+    finally { submitting.value = false; finish?.() }
   }
   return { seed, submitting, error, send }
 }

@@ -279,7 +279,7 @@ defineExpose({ reuse, useAsRef, useAsFrame, useAsAudio })
       <p v-if="refVideos.length" class="help">Each reference video multiplies the generation time (a 5 s clip at 544p: ~26 s → ~100 s).</p>
     </div>
 
-    <div v-if="mode === 'i2v'" class="field">
+    <div v-if="mode === 'i2v'" class="field composer-attachment">
       <span class="field-label">Keyframes<span class="aside">Add a last frame to move between the two</span></span>
       <div class="keyframes">
         <div class="keyframe">

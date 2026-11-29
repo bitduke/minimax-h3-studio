@@ -43,7 +43,7 @@ def job_view(job, positions):
         view["models"] = stored or pixal_model_info()
     elif job["mode"] in ("t2i", "i2i"):
         view["image_model"] = job["image_model"] or "moss"
-        view["models"] = stored or image_model_info(view["image_model"])
+        view["models"] = stored or image_model_info(view["image_model"], editing=job["mode"] == "i2i")
     elif job["mode"] == "t2m":
         view["models"] = stored or music_model_info()
     elif job["mode"] == "upscale":

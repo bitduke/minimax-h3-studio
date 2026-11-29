@@ -101,3 +101,36 @@
 .error { color: var(--live); margin: 0; font-size: 13px; }
 
 }
+
+.go .send-icon { display: none; }
+
+@media (max-width: 960px) {
+  .composer-scroll .generation-form { gap: 14px; }
+  .composer-scroll .input, .composer-scroll .textarea { font-size: 16px; }
+
+  .composer-scroll:not(.is-expanded) .generation-form {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 8px;
+  }
+  .composer-scroll:not(.is-expanded) .generation-form > :not(.composer-primary, .composer-attachment, .submit, .error),
+  .composer-scroll:not(.is-expanded) .generation-form :is(.composer-detail, .composer-primary .help, .composer-primary .tag, .composer-attachment .help, .estimate) {
+    display: none;
+  }
+  .composer-scroll:not(.is-expanded) .composer-primary { grid-column: 1; }
+  .composer-scroll:not(.is-expanded) .composer-primary :is(label.field-label, label.section-label) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .composer-scroll:not(.is-expanded) [data-composer-prompt] {
+    min-height: 42px; height: 58px; max-height: 100px; resize: none;
+    field-sizing: content;
+  }
+  .composer-scroll:not(.is-expanded) .composer-attachment,
+  .composer-scroll:not(.is-expanded) .generation-form > .error { grid-column: 1 / -1; }
+  .composer-scroll:not(.is-expanded) .composer-attachment :is(.drop, .picker) { min-height: 50px; }
+  .composer-scroll:not(.is-expanded) .composer-attachment :is(.drop img, video) { max-height: 70px; }
+  .composer-scroll:not(.is-expanded) .composer-attachment :is(.thumb, .add) { max-height: 72px; }
+  .composer-scroll:not(.is-expanded) .composer-attachment .drop .empty { flex-direction: row; padding: 7px; }
+  .composer-scroll:not(.is-expanded) .submit { grid-column: 2; padding: 0; border: 0; }
+  .composer-scroll:not(.is-expanded) .go { width: 44px; min-height: 44px; padding: 0; }
+  .composer-scroll:not(.is-expanded) .go span { display: none; }
+  .composer-scroll:not(.is-expanded) .go .send-icon { display: block; }
+}

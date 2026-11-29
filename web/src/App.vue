@@ -1,26 +1,46 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
-import { PhCaretLeft, PhCaretRight, PhFilmSlate } from '@phosphor-icons/vue'
+import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
+import { PhCaretLeft, PhCaretRight, PhFilmSlate, PhSlidersHorizontal } from '@phosphor-icons/vue'
 import { api } from './api'
+import { useJobHistory } from './composables/useJobHistory'
+import { COMPACT_WORKSPACE, trackSubmission } from './composables/useGeneration'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import GenerateForm from './components/GenerateForm.vue'
 import JobCard from './components/JobCard.vue'
 import ModeNav from './components/ModeNav.vue'
-import { historyForMode, initialMode } from './generationModes'
+import { generationModes, historyForMode, initialMode } from './generationModes'
 import Logo from './components/Logo.vue'
 
 const mode = ref(initialMode())
 const history = computed(() => historyForMode(mode.value))
+const toolLabel = computed(() => generationModes.find((item) => item.id === mode.value)?.label)
 const composerScroll = ref(null)
+const dailies = ref(null)
+const media = window.matchMedia(COMPACT_WORKSPACE)
+const compact = ref(media.matches)
+const settingsOpen = ref(false)
+const viewportHeight = ref('')
+const { health, ready, offline, jobs, total, page, pages, pageList,
+  loadingEarlier, earlierError, canLoadEarlier, loadEarlier, onHistoryScroll,
+  nearLatest, showLatest, refresh, created, forget, goTo } = useJobHistory(history, compact, dailies)
+const historyKey = computed(() => [history.value.kind, history.value.imageModel, history.value.audioModel].join(':'))
+const pending = ref([])
+const pendingHere = computed(() => compact.value && pending.value.some((item) => item.key === historyKey.value))
+provide(trackSubmission, () => {
+  const item = { id: Symbol(), key: historyKey.value }
+  pending.value.push(item)
+  showLatest()
+  return () => { pending.value = pending.value.filter(({ id }) => id !== item.id) }
+})
 watch(mode, async (value) => {
   try { localStorage.setItem('h3.mode', value) } catch { /* storage */ }
+  settingsOpen.value = false
   await nextTick()
   // A shorter family must not inherit a long form's previous scroll offset.
   composerScroll.value?.scrollTo({ top: 0 })
-  if (window.matchMedia('(max-width: 960px)').matches) window.scrollTo({ top: 0 })
+  if (compact.value) showLatest()
 })
 const mesh = ref(null)
-const health = ref(null)
 const resolutions = ref([])
 const groups = ref([])
 const loras = ref([])
@@ -36,29 +56,10 @@ const music = ref(null)
 const speech = ref(null)
 const asr = ref(null)
 const upscale = ref(null)
-const PAGE_SIZE = 24
-const jobs = ref(null)
-const total = ref(0)
-const page = ref(1)
-const dailies = ref(null)
-const offline = ref(false)
 const form = ref(null)
 const confirmer = ref(null)
 const now = ref(Date.now())
-let timer = null
 let clock = null
-let refreshVersion = 0
-
-const ready = computed(() => health.value?.state === 'ready')
-const active = computed(() => !!(health.value?.running || health.value?.queued)
-  || (jobs.value || []).some((j) => j.status === 'queued' || j.status === 'running'))
-const pages = computed(() => Math.max(1, Math.ceil(total.value / PAGE_SIZE)))
-// Page buttons: first, last, and the neighbours of the current page; null marks a gap.
-const pageList = computed(() => {
-  const n = pages.value, cur = page.value
-  const keep = [...new Set([1, n, cur - 1, cur, cur + 1])].filter((p) => p >= 1 && p <= n).sort((a, b) => a - b)
-  return keep.flatMap((p, i) => (i && p - keep[i - 1] > 1 ? [null, p] : [p]))
-})
 
 const status = computed(() => {
   if (offline.value) return { text: 'Server unreachable', tone: 'bad' }
@@ -69,36 +70,6 @@ const status = computed(() => {
   if (h.running) return { text: h.queued ? `Generating, ${h.queued} queued` : 'Generating', tone: 'busy' }
   if (!h.unet) return { text: h.loaded_models?.length ? `Idle · ${h.loaded_models.join(', ')}` : 'Idle · models unloaded', tone: 'idle' }
   return { text: h.family === 'ref2va' ? 'Idle · reference model' : 'Idle', tone: 'idle' }
-})
-
-async function refresh() {
-  const version = ++refreshVersion
-  clearTimeout(timer)
-  try {
-    const [h, j] = await Promise.all([api.health(), api.jobs(PAGE_SIZE, (page.value - 1) * PAGE_SIZE, history.value.kind, history.value.imageModel, history.value.audioModel)])
-    if (version !== refreshVersion) return
-    health.value = h
-    total.value = j.total
-    offline.value = false
-    // Deleting the last job of the last page leaves it empty: step back.
-    if (!j.items.length && page.value > 1) {
-      page.value = Math.max(1, Math.ceil(j.total / PAGE_SIZE))
-      return refresh()
-    }
-    jobs.value = j.items
-  } catch {
-    if (version !== refreshVersion) return
-    offline.value = true
-  }
-  clearTimeout(timer)
-  timer = setTimeout(refresh, active.value || !ready.value ? 1500 : 8000)
-}
-
-watch(() => `${history.value.kind}:${history.value.imageModel || ""}:${history.value.audioModel || ""}`, () => {
-  page.value = 1
-  total.value = 0
-  jobs.value = null
-  refresh()
 })
 
 async function cancel(job) {
@@ -119,62 +90,62 @@ async function remove(job) {
   })
   if (!ok) return
   await api.remove(job.id)
-  refresh()
+  forget(job)
 }
 
 async function upscaleJob(job, upscaler, target) {
-  await api.upscale(job.id, upscaler, target)
-  created()
+  created(await api.upscale(job.id, upscaler, target))
 }
 
-async function useEdit(job) {
-  await form.value?.useAsEdit(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+async function useInComposer(method, job) {
+  await form.value?.[method](job)
+  if (compact.value) {
+    settingsOpen.value = true
+    await nextTick()
+    composerScroll.value?.scrollTo({ top: 0 })
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
 }
 
-async function use3D(job) {
-  await form.value?.useAs3D(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+function toggleSettings() {
+  const follow = nearLatest()
+  settingsOpen.value = !settingsOpen.value
+  nextTick(() => {
+    composerScroll.value?.scrollTo({ top: 0 })
+    if (follow) showLatest()
+  })
 }
 
-function goTo(p) {
-  if (p === page.value || p < 1 || p > pages.value) return
-  page.value = p
-  refresh()
-  dailies.value?.scrollIntoView({ behavior: 'smooth' })
+function submitted(job) {
+  settingsOpen.value = false
+  created(job)
 }
 
-function created() {
-  page.value = 1
-  refresh()
+function submitPrompt(event) {
+  if (!compact.value || !event.target.matches('textarea[data-composer-prompt]')) return
+  if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
+  event.preventDefault()
+  if (!event.repeat) event.target.form?.requestSubmit()
 }
 
-function reuse(job) {
-  form.value?.reuse(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+function resizeWorkspace() {
+  const follow = nearLatest()
+  compact.value = media.matches
+  const viewport = window.visualViewport
+  viewportHeight.value = compact.value && viewport?.scale === 1 ? `${viewport.height}px` : ''
+  if (follow && compact.value) showLatest()
 }
 
-async function useRef(job) {
-  await form.value?.useAsRef(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-async function useVoice(job) {
-  await form.value?.useAsVoice(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-async function useAudio(job) {
-  await form.value?.useAsAudio(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
-}
-
-async function useFrame(job) {
-  await form.value?.useAsFrame(job)
-  window.scrollTo({ top: 0, behavior: 'smooth' })
+function onVisible() {
+  if (document.visibilityState === 'visible') refresh()
 }
 
 onMounted(async () => {
+  media.addEventListener('change', resizeWorkspace)
+  window.visualViewport?.addEventListener('resize', resizeWorkspace)
+  document.addEventListener('visibilitychange', onVisible)
+  resizeWorkspace()
   try {
     const p = await api.presets()
     resolutions.value = p.resolutions
@@ -197,7 +168,12 @@ onMounted(async () => {
   refresh()
   clock = setInterval(() => { now.value = Date.now() }, 1000)
 })
-onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) })
+onUnmounted(() => {
+  media.removeEventListener('change', resizeWorkspace)
+  window.visualViewport?.removeEventListener('resize', resizeWorkspace)
+  document.removeEventListener('visibilitychange', onVisible)
+  clearInterval(clock)
+})
 </script>
 
 <template>
@@ -206,13 +182,23 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
       <Logo :size="24" :live="!!health?.running" />
       <span>MiniMax-H3 Studio</span>
     </div>
-    <span class="status" :class="status.tone" role="status"><i v-if="status.tone" />{{ status.text }}</span>
+    <span class="status" :class="status.tone" role="status">
+      <i v-if="status.tone" />
+      <span class="status-text" :title="status.text">{{ status.text }}</span>
+    </span>
   </header>
 
-  <main class="layout">
+  <main class="layout" :style="{ '--viewport-height': viewportHeight || undefined }">
     <ModeNav v-model="mode" />
     <aside class="composer">
-      <div ref="composerScroll" class="composer-scroll" tabindex="0" aria-label="Generation settings">
+      <div class="composer-tools">
+        <span class="composer-tool-name">{{ toolLabel }}</span>
+        <button class="btn settings-toggle" type="button" :aria-expanded="settingsOpen" aria-controls="generation-settings" @click="toggleSettings">
+          <PhSlidersHorizontal :size="16" />
+          {{ settingsOpen ? 'Hide settings' : 'Settings' }}
+        </button>
+      </div>
+      <div id="generation-settings" ref="composerScroll" class="composer-scroll" :class="{ 'is-expanded': settingsOpen }" tabindex="0" aria-label="Generation settings" @keydown.enter="submitPrompt">
       <GenerateForm
         ref="form"
         v-model:mode="mode"
@@ -232,7 +218,7 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
         :speech="speech"
         :asr="asr"
         :ready="ready"
-        @created="created"
+        @created="submitted"
       />
       <details v-if="health?.load_error" class="load-error">
         <summary>Model loading error</summary>
@@ -241,8 +227,11 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
       </div>
     </aside>
 
-    <section ref="dailies" class="dailies" :aria-label="`${history.label} history`">
+    <section ref="dailies" class="dailies" :aria-label="`${history.label} history`" @scroll.passive="onHistoryScroll" tabindex="0">
       <h1 class="title">{{ history.label }}<span v-if="total" class="count mono">{{ total }}</span></h1>
+      <button v-if="canLoadEarlier" class="btn quiet earlier" type="button" :disabled="loadingEarlier" @click="loadEarlier">
+        {{ loadingEarlier ? 'Loading earlier results…' : earlierError ? 'Retry loading earlier results' : 'Load earlier results' }}
+      </button>
 
       <div v-if="jobs === null" class="grid">
         <div v-for="n in 4" :key="n" class="skeleton" />
@@ -260,18 +249,19 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
           :upscale="upscale"
           @cancel="cancel"
           @remove="remove"
-          @reuse="reuse"
-          @use-ref="useRef"
-          @use-frame="useFrame"
-          @use-audio="useAudio"
-          @use-voice="useVoice"
-          @use-3d="use3D"
-          @use-edit="useEdit"
+          @reuse="useInComposer('reuse', $event)"
+          @use-ref="useInComposer('useAsRef', $event)"
+          @use-frame="useInComposer('useAsFrame', $event)"
+          @use-audio="useInComposer('useAsAudio', $event)"
+          @use-voice="useInComposer('useAsVoice', $event)"
+          @use-3d="useInComposer('useAs3D', $event)"
+          @use-edit="useInComposer('useAsEdit', $event)"
           @upscale="upscaleJob"
         />
       </div>
+      <div v-if="pendingHere" class="submission-placeholder" role="status">Submitting…</div>
 
-      <nav v-if="pages > 1" class="pager mono" aria-label="Pages">
+      <nav v-if="!compact && pages > 1" class="pager mono" aria-label="Pages">
         <button class="btn icon small" :disabled="page === 1" aria-label="Previous page" @click="goTo(page - 1)">
           <PhCaretLeft :size="14" />
         </button>
@@ -292,38 +282,48 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
 
 <style scoped>
 .top {
-  height: 60px; display: flex; justify-content: space-between; align-items: center;
-  padding: 0 28px; position: sticky; top: 0; z-index: 10;
+  --header-gutter: 28px;
+  height: var(--header-height);
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: var(--safe-top) max(var(--header-gutter), var(--safe-right)) 0 max(var(--header-gutter), var(--safe-left));
+  position: sticky; top: 0; z-index: 10;
   background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; }
-.status { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); }
-.status i { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.brand { display: flex; flex: none; align-items: center; gap: 9px; font-weight: 650; letter-spacing: -.01em; }
+.status { display: inline-flex; min-width: 0; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-2); }
+.status-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.status i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
 .status.idle i { background: var(--done); }
 .status.busy i { background: var(--live); }
 .status.bad { color: var(--live); }
 .status.bad i { background: var(--live); }
 
 .layout {
+  --layout-gutter: 28px;
   display: grid; grid-template-columns: 176px minmax(340px, 400px) minmax(0, 1fr); gap: 24px;
-  max-width: 1800px; margin: 0 auto; padding: 28px; align-items: start;
+  max-width: 1800px; margin: 0 auto; align-items: start;
+  padding: var(--layout-gutter) max(var(--layout-gutter), var(--safe-right))
+    calc(var(--layout-gutter) + var(--safe-bottom)) max(var(--layout-gutter), var(--safe-left));
 }
 .composer {
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow);
-  position: sticky; top: 84px; height: calc(100dvh - 108px); min-width: 0; overflow: hidden;
+  position: sticky; top: calc(var(--header-height) + 24px);
+  height: calc(100dvh - var(--header-height) - var(--safe-bottom) - 48px);
+  min-width: 0; overflow: hidden;
   display: flex; flex-direction: column;
 }
 .composer-scroll {
   flex: 1 1 auto; min-height: 0; padding: 20px; overflow-y: auto; overflow-x: hidden;
   scrollbar-gutter: stable; overscroll-behavior-y: contain; overflow-anchor: none; touch-action: pan-y;
 }
+.composer-tools { display: none; }
 .title {
   margin: 4px 0 18px; font-size: 26px; font-weight: 650; letter-spacing: -.025em;
   display: flex; align-items: baseline; gap: 10px;
 }
 .count { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 20px; align-items: start; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 20px; align-items: start; }
 .skeleton {
   height: 330px; border-radius: var(--r-card); background: var(--surface);
   background-image: linear-gradient(100deg, transparent 30%, var(--surface-sunk) 50%, transparent 70%);
@@ -345,16 +345,52 @@ onUnmounted(() => { refreshVersion++; clearTimeout(timer); clearInterval(clock) 
 .load-error pre { white-space: pre-wrap; font-size: 11px; color: var(--live); }
 
 @media (max-width: 960px) {
-  .top { padding: 0 16px; }
-  .layout { grid-template-columns: 160px minmax(0, 1fr); padding: 16px; gap: 20px; }
-  .mode-nav { grid-row: span 2; }
-  .composer { position: static; height: auto; overflow: visible; }
-  .composer-scroll { overflow: visible; scrollbar-gutter: auto; }
-  .grid { grid-template-columns: 1fr; }
+  .top { --header-gutter: 16px; }
+  .layout {
+    --layout-gutter: 16px;
+    --workspace-height: calc(var(--viewport-height, 100dvh) - var(--header-height));
+    grid-template-columns: 160px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) auto;
+    height: var(--workspace-height);
+    padding-top: 4px;
+    column-gap: 16px; row-gap: 8px;
+    align-items: stretch;
+  }
+  .mode-nav { grid-area: 1 / 1 / span 2; position: static; min-height: 0; max-height: none; }
+  .composer {
+    grid-area: 2 / 2; position: static; height: auto;
+    max-height: calc((var(--workspace-height) - var(--safe-bottom)) * .65);
+    border: 1px solid var(--line);
+  }
+  .composer-tools {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 5px 9px 0;
+  }
+  .composer-tool-name {
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    font-size: 12px; font-weight: 600; color: var(--text-2);
+  }
+  .settings-toggle { min-height: 36px; padding: 4px 9px; font-size: 12px; }
+  .settings-toggle[aria-expanded="true"] { color: var(--accent); background: var(--accent-soft); }
+  .composer-scroll { padding: 8px 9px 10px; scrollbar-gutter: auto; }
+  .composer-scroll.is-expanded { padding: 12px; }
+  .composer-scroll :deep(.form-heading) { display: none; }
+  .dailies {
+    grid-area: 1 / 2; display: flex; flex-direction: column;
+    min-width: 0; min-height: 0; overflow-y: auto; overflow-anchor: none;
+    overscroll-behavior-y: contain; padding: 0 1px 2px;
+  }
+  .title { flex: none; margin: 6px 2px 10px; font-size: 17px; }
+  .earlier { align-self: center; min-height: 40px; margin-bottom: 8px; }
+  .grid { flex: none; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-top: auto; }
+  .empty { flex: none; padding: 24px 12px; margin: auto 0; font-size: 13px; }
+  .submission-placeholder {
+    flex: none; margin: 10px 0 0 auto; padding: 9px 13px; border-radius: 12px;
+    background: var(--accent-soft); color: var(--accent); font-size: 13px;
+  }
 }
 @media (max-width: 700px) {
-  .layout { grid-template-columns: 44px minmax(0, 1fr); gap: 12px; padding: 12px; }
-  .composer-scroll { padding: 16px; }
+  .layout { --layout-gutter: 8px; grid-template-columns: 44px minmax(0, 1fr); column-gap: 8px; }
   .brand { font-size: 13px; }
   .status { font-size: 11px; }
 }

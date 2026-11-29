@@ -6,6 +6,9 @@
 #   ./deploy.sh server   server only (restarts the service)
 #   ./deploy.sh models   download the checkpoints into $H3_COMFYUI/models on the GPU machine
 #                        (extra arguments go to scripts/prepare_models.py, e.g. --skip ref2va)
+#   ./deploy.sh install  set up a bare GPU machine with scripts/install.sh (NVIDIA driver, conda env,
+#                        ComfyUI, PyTorch, models; rerun to resume), then deploy frontend + server.
+#                        Extra arguments go to install.sh: --check only reports what is missing.
 #
 # Settings come from .env (see .env.example); variables already set in the
 # environment win over .env. A restart is refused while a job is running or
@@ -14,12 +17,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 TARGET=${1:-all}
-case "$TARGET" in all|web|server|models) ;; *) echo "usage: $0 [all|web|server|models]" >&2; exit 2 ;; esac
+case "$TARGET" in all|web|server|models|install) ;; *) echo "usage: $0 [all|web|server|models|install]" >&2; exit 2 ;; esac
 [ $# -gt 0 ] && shift
 
 if [ -f .env ]; then
   # Keep values that were set explicitly for this run.
-  preset=$(env | grep -E '^H3_' || true)
+  preset=$(env | grep -E '^(H3_|HF_|PIP_)' || true)
   set -a; . ./.env; set +a
   while IFS= read -r line; do [ -n "$line" ] && export "$line"; done <<< "$preset"
 fi
@@ -36,9 +39,17 @@ health() { remote "curl -fsS --max-time 5 http://127.0.0.1:$PORT/api/health" 2>/
 
 # Remote defaults depend on the SSH user's home directory.
 REMOTE_HOME=$(remote 'printf %s "$HOME"')
-REMOTE=${H3_DEPLOY_DIR:-$REMOTE_HOME/minimax-h3-studio}
+expand_remote_tilde() {
+  case "$1" in
+    "~") printf '%s' "$REMOTE_HOME" ;;
+    "~/"*) printf '%s/%s' "$REMOTE_HOME" "${1#"~/"}" ;;
+    *) printf '%s' "$1" ;;
+  esac
+}
+REMOTE=$(expand_remote_tilde "${H3_DEPLOY_DIR:-$REMOTE_HOME/minimax-h3-studio}")
 # Jobs database and generated files; may live on another disk than the code.
-DATA=${H3_DATA_DIR:-$REMOTE/data}
+DATA=$(expand_remote_tilde "${H3_DATA_DIR:-$REMOTE/data}")
+[ -z "${H3_COMFYUI:-}" ] || H3_COMFYUI=$(expand_remote_tilde "$H3_COMFYUI")
 
 deploy_web() {
   echo "==> building web"
@@ -51,13 +62,17 @@ deploy_web() {
 }
 
 render_unit() {
-  local user=${H3_SERVICE_USER:-$(remote whoami)} activate python unit
+  local user=${H3_SERVICE_USER:-$(remote whoami)} service_home=$REMOTE_HOME activate python unit
+  if [ -n "${H3_SERVICE_USER:-}" ]; then
+    service_home=$(remote "getent passwd '$user' | cut -d: -f6")
+    [ -n "$service_home" ] || service_home=$REMOTE_HOME
+  fi
   # Unset means the default flags; set-but-empty means none.
   local comfy_args=${H3_COMFY_ARGS-"--enable-triton-backend --use-sage-attention"}
   if [ -n "${H3_PYTHON:-}" ]; then
     activate="" python=$H3_PYTHON
   else
-    activate="source ${H3_CONDA_SH:-$REMOTE_HOME/miniconda3/etc/profile.d/conda.sh} && conda activate ${H3_CONDA_ENV:-comfyui} && "
+    activate="source ${H3_CONDA_SH:-$service_home/miniconda3/etc/profile.d/conda.sh} && conda activate ${H3_CONDA_ENV:-comfyui} && "
     python=python
   fi
   unit=$(<server/h3-server.service.in)
@@ -112,22 +127,64 @@ deploy_server() {
   exit 1
 }
 
+# The model list and the scripts that read it. A bare machine may not have rsync yet, so this uses scp.
+sync_scripts() {
+  remote "mkdir -p '$REMOTE/server' '$REMOTE/comfy_launcher' '$REMOTE/scripts'"
+  scp -q server/model_catalog.py server/image_models.py server/audio_catalog.py "$HOST:$REMOTE/server/"
+  scp -q scripts/install.sh scripts/prepare_models.py scripts/model_download.py scripts/prepare_audio_runtime.py "$HOST:$REMOTE/scripts/"
+}
+
+# Settings install.sh and prepare_models.py read, as VAR=value words for the remote command line.
+remote_env() {
+  local name out=""
+  for name in H3_COMFYUI H3_CONDA_ENV H3_CONDA_SH H3_PYTHON H3_PYTHON_VERSION H3_COMFY_ARGS H3_AUDIOCPP_DIR \
+    H3_COMFYUI_REF H3_COMFYUI_REPO H3_GITHUB H3_CONDA_INSTALLER H3_TORCH_INDEX H3_TORCH_SPEC H3_NVIDIA_DRIVER \
+    H3_BUILD_DIR H3_CONDA_CHANNEL H3_CUDA_REPO H3_MODEL_SOURCE HF_ENDPOINT HF_TOKEN PIP_INDEX_URL; do
+    # H3_COMFY_ARGS set but empty means no flags; every other empty value means the default.
+    if [ -n "${!name:-}" ] || { [ "$name" = H3_COMFY_ARGS ] && [ -n "${H3_COMFY_ARGS+set}" ]; }; then
+      out+="$name=$(printf %q "${!name}") "
+    fi
+  done
+  printf %s "$out"
+}
+
+install_machine() {
+  need H3_COMFYUI
+  echo "==> syncing the install scripts to $HOST:$REMOTE"
+  sync_scripts
+  local args=""
+  [ $# -eq 0 ] || args=$(printf ' %q' "$@")
+  # -t: sudo may ask for a password while system packages and the driver are installed.
+  ssh -t "$HOST" "$(remote_env)bash '$REMOTE/scripts/install.sh'$args"
+}
+
 deploy_models() {
   need H3_COMFYUI
   echo "==> syncing the model list to $HOST:$REMOTE"
-  remote "mkdir -p '$REMOTE/server' '$REMOTE/comfy_launcher' '$REMOTE/scripts'"
-  rsync -az server/model_catalog.py server/image_models.py server/audio_catalog.py "$HOST:$REMOTE/server/"
-  rsync -az scripts/prepare_models.py scripts/model_download.py scripts/prepare_audio_runtime.py "$HOST:$REMOTE/scripts/"
+  sync_scripts
   echo "==> downloading into $H3_COMFYUI/models (rerun to resume if interrupted)"
-  local args="" envs=""
+  local args=""
   [ $# -eq 0 ] || args=$(printf ' %q' "$@")
-  [ -z "${HF_ENDPOINT:-}" ] || envs+="HF_ENDPOINT=$(printf %q "$HF_ENDPOINT") "
-  [ -z "${H3_AUDIOCPP_DIR:-}" ] || envs+="H3_AUDIOCPP_DIR=$(printf %q "$H3_AUDIOCPP_DIR") "
-  [ -z "${HF_TOKEN:-}" ] || envs+="HF_TOKEN=$(printf %q "$HF_TOKEN") "
-  ssh -t "$HOST" "${envs}python3 '$REMOTE/scripts/prepare_models.py' --comfyui '$H3_COMFYUI'$args"
+  ssh -t "$HOST" "$(remote_env)python3 '$REMOTE/scripts/prepare_models.py' --comfyui '$H3_COMFYUI'$args"
+}
+
+install_only_mode() {
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --) return 1 ;;
+      --check|--only|-h|--help) return 0 ;;
+    esac
+  done
+  return 1
 }
 
 if [ "$TARGET" = models ]; then deploy_models "$@"; exit; fi
+if [ "$TARGET" = install ]; then
+  install_machine "$@"
+  # Help, check or partial runs only report or prepare; a full install goes on to deploy.
+  if install_only_mode "$@"; then exit; fi
+fi
 [ "$TARGET" = server ] || deploy_web
 [ "$TARGET" = web ] || deploy_server
 echo "==> done: http://${HOST#*@}:$PORT"

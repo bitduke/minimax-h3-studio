@@ -4,11 +4,11 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 
 - **Text to video**, **image to video** (first frame, or first + last frame) and **references to video** (up to 6 images and 3 videos; a reference video passes on its motion, camera, scene and sound).
 - Turbo LoRAs from [larryvrh](https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora) (4 steps) and [Pika H3 Flex](https://huggingface.co/Pika-Labs/Pika-H3-Flex) (6 steps), optionally with training-free sparse attention, plus FastVideo's FastH3 bases, selectable per job; the base model follows the mode automatically.
-- **Picture generation and editing** with [MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image), [FLUX.2 Klein 4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) (4 steps) and [Qwen Image 2.1 Turbo](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) (8 steps). Klein and Qwen edit input images; a finished picture goes into editing, video or 3D with one click.
+- **Picture generation and editing** with [MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image), [FLUX.2 Klein 4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) (4 steps), [Qwen Image 2.1 Turbo](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) (8 steps) and [Ming Image 0.2 Design](https://huggingface.co/Comfy-Org/Ming-Image) (12 steps). Klein, Qwen and Ming edit input images. A finished picture goes into editing, video or 3D with one click.
 - **Image to 3D** with [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D): a single image becomes a textured GLB, with interactive rotation/zoom and download.
 - **Speech and transcription** through native [audio.cpp](https://github.com/0xShug0/audio.cpp) CUDA server: Qwen3-TTS, VoxCPM2 and OmniVoice for generation/cloning/design; Qwen3-ASR for uploaded audio/video transcription and supported subtitle exports.
 - **Music generation** with [MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3): songs up to 5 minutes from a caption and lyrics.
-- **Upscaling** finished videos 2× or 4× with [RelayVSR](https://huggingface.co/Comfy-Org/RelayVSR), keeping their sound.
+- **Upscaling** finished videos 2× with [RelayVSR](https://huggingface.co/Comfy-Org/RelayVSR), keeping their sound.
 - **Guide audio** for video jobs: anchor a slice of a song or recording as the shot's soundtrack, so singing, speech and motion follow it (music videos, lip sync).
 - FastVideo's distilled [FastH3](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) 8-step checkpoints as a second model group that runs without a LoRA.
 - Weights stay loaded between jobs; jobs run one at a time from a persistent queue.
@@ -24,7 +24,7 @@ On an RTX 4090 a 5-second clip with sound takes about 30–45 s at 544p and 65�
 **GPU machine** (where generation runs)
 
 - Linux with an NVIDIA GPU. Developed on an RTX 4090 24 GB with 125 GB RAM; checkpoints are memory-mapped, so plenty of system RAM (64 GB+) and a fast SSD help.
-- A [ComfyUI](https://github.com/comfyanonymous/ComfyUI) checkout at commit `2f894332` or newer (v0.44.0 plus 14 commits, the first with RelayVSR; developed against that commit) and its Python environment (conda or venv). **You install ComfyUI yourself**; this project only imports it. After `git pull`, install the versions its `requirements.txt` pins: this commit needs `comfy-aimdo==0.6.0` and `comfy-kitchen==0.2.41`, whose `window_attention` RelayVSR calls (on PyTorch older than cu130, rebuild comfy_kitchen as described below).
+- A [ComfyUI](https://github.com/comfyanonymous/ComfyUI) checkout at commit `2f894332` or newer (v0.44.0 plus 14 commits, the first with RelayVSR; developed against that commit) and its Python environment (conda or venv). `./deploy.sh install` sets all of this up on a bare machine (see Quick start); this project only imports ComfyUI. After `git pull`, install the versions its `requirements.txt` pins: this commit needs `comfy-aimdo==0.6.0` and `comfy-kitchen==0.2.41`, whose `window_attention` RelayVSR calls (on PyTorch older than cu130, rebuild comfy_kitchen as described below).
 - systemd, and `sudo` without a password prompt for the deploy user (the deploy script installs and restarts a systemd unit over non-interactive SSH).
 - `python3`, `curl` and `rsync`.
 - Optional, about 2× faster: `triton` and `sageattention` in the ComfyUI environment (enabled through `H3_COMFY_ARGS`).
@@ -110,15 +110,62 @@ Keep `--enable-triton-backend` in `H3_COMFY_ARGS` too. Restart the server afterw
 ```bash
 git clone https://github.com/<you>/minimax-h3-studio && cd minimax-h3-studio
 cp .env.example .env          # then edit it, see Configuration
-./deploy.sh models            # download configured checkpoints into ComfyUI/models on the GPU machine
-./deploy.sh                   # build the UI, install the server, start it
+./deploy.sh install           # set up the GPU machine from scratch, download the models, deploy and start
 ```
+
+On a machine that already runs ComfyUI, `./deploy.sh models` (download the checkpoints) and `./deploy.sh` (build the UI, install the server, start it) are enough.
+
+### Setting up a bare machine
+
+`./deploy.sh install` copies `scripts/install.sh` to the GPU machine, runs it there and then deploys the UI and the server. You can also run `scripts/install.sh` on the GPU machine itself; it reads the same `.env`. It goes through these steps, checks each one first and only does what is missing, so after an interruption (a dropped connection, a failed download, the reboot a new driver needs) you run the same command again:
+
+| Step | Skipped when | Otherwise |
+|---|---|---|
+| `system` | `git`, `curl`, `rsync`, `python3`, `gcc`/`g++`/`make`, `ffmpeg`, `aria2c` exist | `apt-get install` of the missing ones |
+| `driver` | `nvidia-smi` reports driver 570 or newer | `ubuntu-drivers install` (or `H3_NVIDIA_DRIVER`); stops with exit status 3 if a reboot is needed. An older driver is reported, not replaced |
+| `python` | the conda env (or the `H3_PYTHON` venv) exists with Python 3.10+ | installs Miniforge at the root `H3_CONDA_SH` points into and creates the env, or creates the venv |
+| `comfyui` | `H3_COMFYUI` is a checkout at `2f894332` or newer | clones ComfyUI at `H3_COMFYUI_REF`. An older checkout is reported, not updated |
+| `torch` | `torch`, `torchvision` and `torchaudio` import and see the GPU | installs `H3_TORCH_SPEC` from `H3_TORCH_INDEX` |
+| `requirements` | everything in ComfyUI's `requirements.txt` is installed at its pinned version | `pip install -r requirements.txt` |
+| `accel` | `triton` and `sageattention` are installed (only those `H3_COMFY_ARGS` asks for) | `pip install` |
+| `kitchen` | comfy_kitchen's CUDA backend loads and ComfyUI does not switch it off | on a cu12x torch: installs the matching CUDA toolkit from NVIDIA's apt repository, builds comfy_kitchen from source and patches `comfy/quant_ops.py`, as described [above](#comfy_kitchen-on-pytorch-older-than-cu130) |
+| `nodes` | the larryvrh node is in `custom_nodes` | clones it |
+| `models` | every file `prepare_models.py` lists exists | runs `prepare_models.py`, which resumes partial downloads |
+
+```bash
+./deploy.sh install --check                  # report what is missing, change nothing
+./deploy.sh install --skip kitchen models    # leave steps out
+./deploy.sh install --only torch accel       # run only these steps (no deploy afterwards)
+./deploy.sh install -- --skip ref2va --workers 4 --connections 8   # arguments after -- go to prepare_models.py
+```
+
+From mainland China the default sources are slow (measured on a rented 4090 in November 2026: GitHub, conda-forge, download.pytorch.org and NVIDIA's .com host 0.1–0.4 MB/s, huggingface.co unreachable). These settings measured 10–80 MB/s there:
+
+```bash
+H3_MODEL_SOURCE=modelscope
+HF_ENDPOINT=https://hf-mirror.com
+H3_CONDA_INSTALLER=https://mirrors.tuna.tsinghua.edu.cn/github-release/conda-forge/miniforge/LatestRelease/Miniforge3-Linux-x86_64.sh
+H3_CONDA_CHANNEL=https://mirrors.ustc.edu.cn/anaconda/cloud/conda-forge
+H3_TORCH_INDEX=https://mirrors.nju.edu.cn/pytorch/whl/cu128
+H3_CUDA_REPO=https://developer.download.nvidia.cn/compute/cuda/repos
+PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
+```
+
+GitHub clones (ComfyUI, the larryvrh node, comfy_kitchen's source) and the audio.cpp runtime still come from `H3_GITHUB`; the clones are made without history to keep them small.
+
+Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. The `kitchen` step is the only one that is optional: without it everything runs on triton, 17-48% slower. Strata for LLM batches is not installed.
 
 Open `http://<gpu-host>:8190`. The first start loads the text encoder and VAEs; the UI shows when the server is ready.
 
+### Install on iPhone or iPad
+
+Open the Studio URL in Safari and choose **Share → Add to Home Screen**. If Safari shows **Open as Web App**, leave it on, then tap **Add**. Launch **H3 Studio** from the new icon to open it outside the Safari browser chrome. The app needs a network connection to the Studio server.
+
+The compact workspace keeps the tools on the left and the composer below the results. Open **Settings** for generation parameters and optional inputs. Press **Enter** in the main prompt to submit or **Shift+Enter** for a newline. New tasks appear at the bottom. Scroll toward the top to load earlier results.
+
 ## Configuration
 
-Everything machine-specific lives in `.env` (git-ignored; never commit it). `.env.example` documents each value. Variables already set in your shell take precedence over `.env`.
+Everything machine-specific lives in `.env` (git-ignored; never commit it). `.env.example` lists the common settings; the table below documents all supported overrides. Variables already set in your shell take precedence over `.env`.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
@@ -135,6 +182,7 @@ Everything machine-specific lives in `.env` (git-ignored; never commit it). `.en
 | `H3_COMFY_ARGS` | | `--enable-triton-backend --use-sage-attention` | Extra ComfyUI CLI flags; set it empty if triton / sageattention are not installed |
 | `HF_ENDPOINT` | | `https://huggingface.co` | Hugging Face mirror for model downloads |
 | `HF_TOKEN` | | | Token for gated or private repos |
+| `H3_MODEL_SOURCE` | | | `modelscope`: fetch each model from ModelScope's copy of the same repo first, from `HF_ENDPOINT` when it has none |
 | `H3_AUDIOCPP_DIR` | | sibling `audio_cpp/` next to `H3_COMFYUI` | Native runtime, package cache and selected GGUF models |
 | `H3_AUDIOCPP_PORT` | | `8191` | Worker-owned audio.cpp server, bound only to loopback |
 | `H3_AUDIOCPP_THREADS` | | `8` | Native CPU worker threads |
@@ -147,6 +195,15 @@ Everything machine-specific lives in `.env` (git-ignored; never commit it). `.en
 | `H3_STRATA_CONCURRENCY` | | `16` | Default requests in flight per LLM batch |
 | `H3_STRATA_TIMEOUT` | | `1800` | Maximum seconds for one chat request |
 | `H3_API` | | `http://<deploy host>:<port>` | Where `npm run dev` proxies API calls |
+| `H3_COMFYUI_REF` | | `2f894332` | Machine setup: commit, tag or branch a new ComfyUI checkout is made at |
+| `H3_PYTHON_VERSION` | | `3.12` | Machine setup: Python version of a new conda env |
+| `H3_TORCH_SPEC` / `H3_TORCH_INDEX` | | torch 2.11.0, torchvision 0.26.0, torchaudio 2.11.0 / the cu128 index | Machine setup: PyTorch packages and the index they come from |
+| `H3_NVIDIA_DRIVER` | | `ubuntu-drivers install` | Machine setup: apt package of the NVIDIA driver to install when there is none |
+| `H3_GITHUB` | | `https://github.com` | Machine setup: mirror for clones and the conda installer |
+| `H3_CONDA_CHANNEL` | | `conda-forge` | Machine setup: conda-forge or a mirror of it |
+| `H3_CUDA_REPO` | | `https://developer.download.nvidia.com/compute/cuda/repos` | Machine setup: NVIDIA's CUDA apt repository or a mirror |
+| `H3_BUILD_DIR` | | `~/build` | Machine setup: installers and the comfy_kitchen source build |
+| `PIP_INDEX_URL` | | | Machine setup: PyPI mirror (read by pip itself) |
 
 ## Models
 
@@ -158,7 +215,7 @@ python3 scripts/prepare_models.py --list                    # show files and sou
 python3 scripts/prepare_models.py --comfyui ... --skip ref2va fasth3
 ```
 
-Groups for `--skip` / `--only`: `shared`, `fl2va`, `ref2va`, `larryvrh`, `pika`, `fasth3`, `image`, `klein`, `qwen-image`, `audio`, `audio-runtime`, `qwen3_tts`, `voxcpm2`, `omnivoice`, `qwen3_asr`, `music`, `relayvsr`, `pixal3d`. `image` includes all three picture models; `klein` and `qwen-image` select only the new models. With `./deploy.sh models`, extra arguments are passed through (`./deploy.sh models --skip ref2va`).
+Groups for `--skip` / `--only` include `shared`, `fl2va`, `ref2va`, `larryvrh`, `pika`, `fasth3`, `image`, `klein`, `qwen-image`, `ming-image`, `audio`, `audio-runtime`, `qwen3_tts`, `voxcpm2`, `omnivoice`, `qwen3_asr`, `music`, `relayvsr`, and `pixal3d`. `image` includes all four picture models. Use `klein`, `qwen-image` or `ming-image` to select individual models. Extra arguments to `./deploy.sh models` are passed to the downloader.
 
 | File | Folder | Source | Size |
 |---|---|---|---|
@@ -179,11 +236,14 @@ Groups for `--skip` / `--only`: `shared`, `fl2va`, `ref2va`, `larryvrh`, `pika`,
 | `qwen_image_2.1_turbo_int8_convrot` (8-step generation/editing) | `diffusion_models` | Comfy-Org/Qwen-Image-2.1 | 6.8 GB |
 | `qwen3vl_8b_int8_convrot` (Qwen Image 2.1 text/vision encoder) | `text_encoders` | Comfy-Org/Qwen-Image-2.1 | 8.7 GB |
 | `qwen_image_2.1_vae_bf16` (Qwen Image 2.1 VAE) | `vae` | Comfy-Org/Qwen-Image-2.1 | 0.63 GB |
+| `ming_image_0.2_design_int8_convrot` (12-step generation/editing) | `diffusion_models` | Comfy-Org/Ming-Image | 5.8 GB |
+| `ming_image_0.2_ling_mini_2.0_int8_convrot` (Ming Image 0.2 text encoder) | `text_encoders` | Comfy-Org/Ming-Image | 19 GB |
+| `ming_image_vae_bf16` (Ming Image 0.2 VAE) | `vae` | Comfy-Org/Ming-Image | 0.24 GB |
 | `minimax_music3_dit_int8_convrot` (music) | `diffusion_models` | Comfy-Org/MiniMax-Music-3 | 2.5 GB |
 | `minimax_music3_text_encoder_pruned_int8_convrot` (music text encoder) | `text_encoders` | Comfy-Org/MiniMax-Music-3 | 9.2 GB |
 | `minimax_music3_dav` (music VAE) | `vae` | Comfy-Org/MiniMax-Music-3 | 0.22 GB |
-| `relayvsr_x2_lightx2v_int8_convrot`, `relayvsr_x4_int8_convrot` (RelayVSR) | `diffusion_models` | Comfy-Org/RelayVSR | 4.8 GB each |
-| `relayvsr_flash_vae_x2_fp32`, `relayvsr_flash_vae_x4_fp32` (RelayVSR decoders) | `vae` | Comfy-Org/RelayVSR | 0.12 GB each |
+| `relayvsr_x2_lightx2v_int8_convrot` (RelayVSR 2×) | `diffusion_models` | Comfy-Org/RelayVSR | 4.8 GB |
+| `relayvsr_flash_vae_x2_fp32` (RelayVSR decoder) | `vae` | Comfy-Org/RelayVSR | 0.12 GB |
 | `pixal3d_int8_convrot` (image to 3D) | `diffusion_models` | Comfy-Org/Pixal3D | 5.2 GB |
 | `dino_v3_L_naf_fp32` (3D image encoder) | `clip_vision` | Comfy-Org/Pixal3D | 1.1 GB |
 | `trellis_2_shape_vae_bf16` (3D shape VAE) | `vae` | Comfy-Org/Pixal3D | 1.0 GB |
@@ -211,6 +271,7 @@ The models are under their own licenses (MiniMax-H3 Community License for the ba
 | Picture / MOSS-Image | MOSS-Image | prompt; generation only |
 | Picture / FLUX.2 Klein 4B | distilled 4-step Klein | prompt; optional input images for editing |
 | Picture / Qwen Image 2.1 Turbo | 8-step Turbo int8 | prompt; optional input images for editing |
+| Picture / Ming Image 0.2 Design | 12-step Design int8 | prompt; optional input images for editing (up to 8) |
 | Music | MiniMax Music 3 | caption, optional lyrics, maximum length (no video) |
 | Image to 3D | Pixal3D | one image; textured GLB output |
 
@@ -255,7 +316,7 @@ Dense Pika is slower than FastH3 although it takes fewer steps, because FastH3 u
 
 Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base; they smeared fast motion (swinging sleeves, blades) into streaks even at 6–8 steps, so they were removed in favour of OmniRef. Pika's ref2va LoRA, on the same base, kept the fast sword dance that broke them free of streaks. FastH3 needs a comfy_kitchen build whose CUDA kernels match the driver (the cu13 wheel fails on CUDA 12.8 drivers; rebuild it from source with `COMFY_CUDA_ARCHS` set). With torch older than cu130, stock ComfyUI disables comfy_kitchen's CUDA backend in `comfy/quant_ops.py` even when it works; keeping it enabled (only disable it when its ops fail to load) made every model 17–48% faster on the 4090, the timings above. Keep `--enable-triton-backend` as well. Switching between groups swaps the resident base model, which takes about a second plus the first-use load from disk.
 
-**MOSS-Image pictures** use MOSS-Image with the settings of the ComfyUI template: 25 steps, cfg 2.5, er_sde, simple scheduler, about one megapixel (1024×1024 for 1:1). Write the prompt as a detailed English caption; the template's LLM prompt expansion is not used (it took ~45 s and made results worse), since the agent or person writing prompts already does that. A picture takes about 10–16 s on a 4090 depending on the prompt; the first picture job also loads the MOSS models. The video models stay resident. A finished picture's **Reference** and **Frame** buttons add it to the reference images or set it as the first frame of the video form. MOSS supports generation only; use Klein or Qwen below for image editing.
+**MOSS-Image pictures** use MOSS-Image with the settings of the ComfyUI template: 25 steps, cfg 2.5, er_sde, simple scheduler, about one megapixel (1024×1024 for 1:1). Write the prompt as a detailed English caption; the template's LLM prompt expansion is not used (it took ~45 s and made results worse), since the agent or person writing prompts already does that. A picture takes about 10–16 s on a 4090 depending on the prompt; the first picture job also loads the MOSS models. The video models stay resident. A finished picture's **Reference** and **Frame** buttons add it to the reference images or set it as the first frame of the video form. For image editing, use Klein, Qwen or Ming.
 
 ![Picture mode](doc/screenshots/picture.webp)
 
@@ -334,10 +395,15 @@ An OOM stops the current job and releases its inference frames and cached models
 
 ### Image generation and editing models
 
-The Image navigation category separates **MOSS-Image**, **FLUX.2 Klein 4B** and **Qwen Image 2.1 Turbo**. Klein and Qwen each support text-to-image and image editing with up to four input images in this studio. Their fast weights serve both tasks, and output images can be sent into another edit or into video/3D generation. Each model has a separate draft and filtered history; existing picture jobs remain assigned to MOSS-Image.
+The Image navigation category includes **MOSS-Image**, **FLUX.2 Klein 4B**, **Qwen Image 2.1 Turbo** and **Ming Image 0.2 Design**. Klein and Qwen support up to four input images for editing, and Ming supports up to eight. Output images can be sent into another edit or into video/3D generation. Each model has a separate draft and filtered history.
 
 - **Klein** follows the [official distilled workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_flux2_klein_image_edit_4b_distilled.json): four Euler steps, CFG 1, `Flux2Scheduler`, Qwen3 4B text encoding, and VAE reference latents for edits. It uses `flux-2-klein-4b.safetensors`, never the `base-4b` checkpoint.
 - **Qwen 2.1 Turbo** follows the [official Turbo generation](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_qwen_image_2_1_turbo_t2i.json) and [editing workflows](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_qwen_image_2_1_turbo_image_edit.json): eight Euler steps, CFG 1 and the exact manual sigma ladder `1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0`. `TextEncodeQwenImage21` handles text/vision conditioning and reference latents; edits follow the first input's canvas, and the native KV cache stays on auto/default. Optional prompt enhancement is omitted for lower latency.
+- **Ming Image 0.2 Design** uses the [Comfy-Org quantized checkpoints](https://huggingface.co/Comfy-Org/Ming-Image) and the native [generation](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_ming_image_01_design_t2i.json) and [edit](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_ming_image_01_design_image_edit.json) sampling settings. It uses 12 steps, CFG 1, the simple scheduler, and Euler for generation or LCM for edits. Studio uses roughly 1 MP canvases and passes the prompt directly to Ming. Edits follow the first input's aspect ratio. PNG output retains alpha. To request transparency, start the prompt with `RGBA, 4-channel, transparent background`. The three model files total about 26 GB.
+
+Install Ming weights with `./deploy.sh models --only ming-image`. ComfyUI at `2f894332` includes the required Ming nodes and model loaders. The layered Design checkpoint is a separate model for layer decomposition.
+
+On the RTX 4090 with ComfyUI at `2f894332`, a 1024×1024 transparent product image took 7.5 s and a warm single-reference recolor took 8.0 s through the Studio API. Both outputs were RGBA PNGs. Peak GPU memory across the two jobs was about 17.2 GiB in one-second samples.
 
 Measured on the RTX 4090 at 1024×1024 with seed 42: Klein generation about 4.3 s, single-image edit 2.9 s; Qwen Turbo generation 5.5 s, edit 4.6 s (including image model loading where needed, with the server already initialized). Both editing checks added a red scarf to the generated zebra while retaining its pose and markings. These are single-run measurements; resolution, reference count and prompt length affect latency.
 
@@ -345,7 +411,7 @@ Measured on the RTX 4090 at 1024×1024 with seed 42: Klein generation about 4.3 
 
 ![Qwen Image 2.1 Turbo editing a zebra image](doc/screenshots/qwen.webp)
 
-API: `POST /api/jobs` with `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`), `prompt`, optional `seed`, and an aspect ratio for generation. Add repeatable `ref_image` files (or a single `image`) to create an edit (`mode=i2i`); otherwise the mode is `t2i`. `aspect_ratio=image` follows the first reference, which is required for Qwen edits. References are kept around one megapixel; image editing here uses instructions and reference images rather than a mask/inpainting tool.
+API: `POST /api/jobs` with `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design`), `prompt`, optional `seed`, and an aspect ratio for generation. Add repeatable `ref_image` files (or a single `image`) to create an edit (`mode=i2i`); otherwise the mode is `t2i`. Qwen and Ming edits follow the first reference with `aspect_ratio=image`. References are kept around one megapixel and editing uses text instructions.
 
 ### Image to 3D (Pixal3D)
 
@@ -382,9 +448,9 @@ The history panel follows the selected task type: Videos (including upscales), P
 
 The left navigation is defined in `web/src/generationModes.js`, grouped by video, image, audio and 3D. `GenerateForm.vue` only routes to a family form and handles reuse; `KeepAlive` preserves inputs while switching families. `forms/VideoForm.vue`, `PictureForm.vue`, `MusicForm.vue` and `MeshForm.vue` own their settings. Video prompt fields and model settings are separate components, prompt assembly/parsing is in `useVideoPrompt.js`, and shared submission, drafts and seed controls live in `useGeneration.js` / `FormFooter.vue`. The desktop settings panel has a dedicated scroll region, resets to the top when the mode changes, and uses page scrolling on small screens. Result-card actions occupy a single horizontal scroll strip (touchpad/swipe, mouse wheel or arrow keys), and upscale options render outside the strip to avoid clipping. Each family saves its draft separately and migrates the old combined draft. To add a family, add its form component and registry entry.
 
-**Upscaling**: a finished video's **Upscale** button opens a menu of RelayVSR's factors and queues a new job; the audio and frame rate are copied from the source. H3 already produces 768p natively; upscaling adds sharpness, it does not add content.
+**Upscaling**: a finished video's **Upscale** button queues a RelayVSR 2× job; the audio and frame rate are copied from the source. H3 already produces 768p natively; upscaling adds sharpness, it does not add content.
 
-- **RelayVSR** (int8) with the settings of the workflow attached to [ComfyUI PR #17511](https://github.com/Comfy-Org/ComfyUI/pull/17511): one euler step on every 15th frame, then its Flash decoder restores all frames from those latents and the source frames. The source goes in at its native size, so the choices are **2×** (LightX2V's model, trained for this and recommended for H3 clips) and **4×**, not a target resolution; the API refuses an output short side above 2176 px (4× of 544p), because decoded frames wait in system RAM for the encoder. On the 4090, 15 s clips took 45 s (768p 2×, 2688×1536), 27 s (544p 2×) and 89 s (544p 4×, 3840×2176; 54 GB of system RAM in use at the peak). About half of each run is encoding the large mp4. A 5 s 544p clip takes 9 s at 2×. SeedVR2 and FlashVSR v1.1 were offered before and have been removed: on that clip they took 116 s and 43 s to 1080p.
+- **RelayVSR** (int8) with the settings of the workflow attached to [ComfyUI PR #17511](https://github.com/Comfy-Org/ComfyUI/pull/17511): one euler step on every 15th frame, then its Flash decoder restores all frames from those latents and the source frames. The source goes in at its native size and comes out at **2×** (LightX2V's model, trained for this and recommended for H3 clips), not at a target resolution; the API refuses an output short side above 2176 px, because decoded frames wait in system RAM for the encoder. On the 4090, 15 s clips took 45 s (768p, 2688×1536) and 27 s (544p). The 4× checkpoint was offered before and has been removed (544p 4× took 89 s with 54 GB of system RAM in use at the peak). About half of each run is encoding the large mp4. A 5 s 544p clip takes 9 s at 2×. SeedVR2 and FlashVSR v1.1 were offered before and have been removed: on that clip they took 116 s and 43 s to 1080p.
 
 To add a LoRA, add an entry to `LORAS` in `server/model_catalog.py` (file, source repo, steps, sigma shift, resolutions), run `./deploy.sh models` and `./deploy.sh server`. The sigma shift must match what the LoRA was trained with.
 
@@ -418,17 +484,20 @@ See **[the complete API guide](doc/api.md)** for every model's parameters and cu
 | POST | `/api/jobs` | create a job (multipart form, below) |
 | GET | `/api/jobs/{id}` | one job |
 | POST | `/api/jobs/{id}/cancel` | cancel a queued or running job |
-| POST | `/api/jobs/{id}/upscale` | queue an upscale of a finished video (form fields `upscaler`: `relayvsr`, the default and only choice; `target`: `2x` (default) / `4x`; optional `seed`) |
+| POST | `/api/jobs/{id}/upscale` | queue an upscale of a finished video (form fields `upscaler`: `relayvsr`, the default and only choice; `target`: `2x`, the only factor; optional `seed`) |
+| POST | `/api/jobs/{id}/export` | download a Full HD MP4 from a finished video or upscale, with form field `fps` set to `source` (default) or `30` |
 | DELETE | `/api/jobs/{id}` | delete a finished job and its files |
 | POST | `/api/unload` | free the GPU for another program while nothing is running or queued (409 otherwise); returns `vram_free_mb` / `vram_total_mb`, and the next job reloads its models |
 
 `POST /api/jobs` fields: `prompt`, `resolution` (`544p` / `768p`), `lora` (optional; a LoRA, FastH3 or Pika model id, defaults to the recommended LoRA), `lora_strength` (optional, 0–2, default 1; ignored for FastH3), `sampler` (optional, `euler` / `res_multistep` / `er_sde`; defaults to the model choice's own sampler, ignored for larryvrh, FastH3 and Pika), `steps` (optional, 1–30; defaults to the model choice's own count, ignored for larryvrh, FastH3 and Pika), `duration` (2–15 s), `seed` (optional), `aspect_ratio` (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `image` to follow the input picture), and files `image`, `last_image` or repeated `ref_image` / `ref_video`. A ref2va `lora` runs a reference job even with no `ref_image`, on the prompt alone. Reference videos (up to 3, at least 2 s) come after the images: the prompt calls them `<Video 1>`, `<Video 2>`, and the soundtrack of a video with audio is `<Audio k>`. The server trims each to the shot's length and scales it down to the shot's pixel area. Their tokens join every attention call, so a reference video costs time: a 5 s 544p shot takes ~100 s of sampling instead of ~26 s, 768p ~145 s, and 15 s with a 15 s reference ~560 s on a 4090. Optional `audio` (an audio file) with `audio_start` (seconds into the file, default 0) anchors that slice of the audio as the shot's soundtrack from the first frame; it works in every video mode.
 
-A picture job sends `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`), `prompt`, `aspect_ratio` and optional `seed`. Klein and Qwen also accept input images for editing; `aspect_ratio=image` follows the first input and is required for Qwen editing. The finished job has `picture_url`.
+A picture job sends `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design`), `prompt`, `aspect_ratio` and optional `seed`. Klein, Qwen and Ming accept input images for editing. Qwen and Ming use `aspect_ratio=image` for edits. The finished job has `picture_url`.
 
 A music job sends `kind=music` with `prompt` (the caption), `lyrics` (optional), `duration` (maximum length, 10–300 s, default 120) and `seed` (optional). The finished job has `audio_url`; `result.seconds` is the actual length.
 
 An upscale job (mode `upscale`) has `source` (the source job's id), `upscaler`, `preset` (the target) and the source's prompt; the finished job has its own `video_url`.
+
+Use **Export 1080p** on a finished video or RelayVSR result to encode a separate Full HD MP4. The export runs with FFmpeg and libx264 on the CPU, outside the GPU queue. It can keep the source frame rate or produce 30 fps by evenly repeating or dropping frames.
 
 ```bash
 curl -F resolution=544p -F duration=5 -F aspect_ratio=16:9 \

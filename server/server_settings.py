@@ -43,11 +43,11 @@ class ServerSettings:
     @classmethod
     def from_env(cls):
         return cls(
-            comfyui=Path(os.environ["H3_COMFYUI"])
+            comfyui=Path(os.environ["H3_COMFYUI"]).expanduser()
             if os.environ.get("H3_COMFYUI")
             else None,
-            data=Path(os.environ.get("H3_DATA", ROOT / "data")).resolve(),
-            web_dist=Path(os.environ.get("H3_WEB_DIST", ROOT / "web_dist")).resolve(),
+            data=Path(os.environ.get("H3_DATA", ROOT / "data")).expanduser().resolve(),
+            web_dist=Path(os.environ.get("H3_WEB_DIST", ROOT / "web_dist")).expanduser().resolve(),
             host=os.environ.get("H3_HOST", "0.0.0.0"),
             port=int(os.environ.get("H3_PORT", "8190")),
             audio_cpp_dir=Path(os.environ['H3_AUDIOCPP_DIR']).expanduser().resolve() if os.environ.get('H3_AUDIOCPP_DIR') else None,

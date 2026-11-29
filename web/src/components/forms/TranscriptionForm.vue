@@ -28,7 +28,7 @@ defineExpose({ reuse })
 </script>
 <template>
   <form class="generation-form" @submit.prevent="submit">
-    <div class="field"><span class="field-label">Audio or video</span><AudioUpload v-model="media" video label="Transcription media file" /><p class="help">WAV, MP3, M4A, FLAC, MP4, MOV, WebM and other readable recordings. Up to 2 hours / 256 MB. Video audio is extracted automatically.</p></div>
+    <div class="field composer-attachment"><span class="field-label">Audio or video</span><AudioUpload v-model="media" video label="Transcription media file" /><p class="help">WAV, MP3, M4A, FLAC, MP4, MOV, WebM and other readable recordings. Up to 2 hours / 256 MB. Video audio is extracted automatically.</p></div>
     <div class="field"><label for="asr-language" class="field-label">Language hint</label><input id="asr-language" v-model="language" class="input" list="asr-languages" placeholder="auto, ISO code or language name" /><datalist id="asr-languages"><option v-for="(label, id) in asr?.languages" :key="id" :value="id">{{ label }}</option></datalist></div>
     <div class="field"><span class="field-label">Timing</span><div class="chips"><button v-for="t in choice?.timestamps || []" :key="t" type="button" class="chip" :class="{ on: timestamps === t }" :aria-pressed="timestamps === t" @click="timestamps = t">{{ labels[t] }}</button></div>
       <p class="help">Word timing uses Qwen3 Forced Aligner. Subtitle cues are grouped from those aligned words; TXT, JSON, word JSON, SRT and VTT are available.</p>

@@ -7,7 +7,7 @@ from h3_jobs import JobStore
 from model_catalog import LEGACY_PRESETS
 from server_settings import ServerSettings
 from job_worker import Worker
-from http_api import system, jobs, submissions, frontend
+from http_api import system, jobs, submissions, frontend, video_exports
 
 
 def make_app(settings=None, engine=None, *, start_worker=True):
@@ -24,6 +24,7 @@ def make_app(settings=None, engine=None, *, start_worker=True):
     worker = Worker(store, engine, settings)
     app = web.Application(client_max_size=256 * 1024**2)
     app["settings"], app["store"], app["worker"] = settings, store, worker
+    video_exports.setup(app)
     app.router.add_get("/api/health", system.health)
     app.router.add_get("/api/presets", system.presets)
     app.router.add_get("/api/jobs", jobs.list_jobs)

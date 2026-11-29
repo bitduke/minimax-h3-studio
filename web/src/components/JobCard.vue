@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ActionStrip from './ActionStrip.vue'
 import UpscaleMenu from './UpscaleMenu.vue'
+import VideoExport from './VideoExport.vue'
 import ModelPreview from './ModelPreview.vue'
 import TranscriptResult from './TranscriptResult.vue'
 import { shortModel } from '../models'
@@ -169,6 +170,7 @@ onBeforeUnmount(() => observer?.disconnect())
             <a v-if="job.video_url" class="btn small" :href="job.video_url" :download="`h3_${job.id}.mp4`">
               <PhDownloadSimple :size="14" />Download
             </a>
+            <VideoExport v-if="job.status === 'done' && job.video_url" :job="job" />
             <a v-if="job.audio_url" class="btn small" :href="job.audio_url" :download="`${isSpeech ? 'speech' : 'music'}_${job.id}.${isSpeech ? 'wav' : 'mp3'}`">
               <PhDownloadSimple :size="14" />Download
             </a>
@@ -255,6 +257,10 @@ onBeforeUnmount(() => observer?.disconnect())
 .actions { width: 100%; min-width: 0; }
 .small { padding: 4px 11px; font-size: 12px; }
 .icon.small { padding: 5px; }
+
+@media (max-width: 960px) {
+  .card:is(.queued, .running) .screen { height: 84px; }
+}
 </style>
 
 <style scoped>

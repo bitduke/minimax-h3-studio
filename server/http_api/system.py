@@ -105,6 +105,8 @@ async def presets(request):
                 "default_model": "moss",
                 "choices": [{"id": key, "label": p["label"], "max_refs": p["max_refs"],
                              "edit": bool(p["max_refs"]), "models": image_model_info(key),
+                             "edit_follows_input": p.get("edit_follows_input", False),
+                             "edit_sampler": p.get("edit_sampler", p["sampler"]) if p["max_refs"] else None,
                              "sizes": {a: picture_size(key, ratio) for a, ratio in ASPECT_RATIOS.items()}}
                             for key, p in IMAGE_MODELS.items()],
             },

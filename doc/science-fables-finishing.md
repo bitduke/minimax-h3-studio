@@ -45,7 +45,7 @@ Checked directly over SSH on **2026-11-06**:
 
 - Deployed Studio in `$H3_DEPLOY_DIR`; ComfyUI in `$H3_COMFYUI`.
 - Both required 2x checkpoint/decoder files are installed.
-- Live `/api/presets` exposes RelayVSR targets `2x` and `4x` only.
+- Live `/api/presets` exposes the RelayVSR target `2x` only.
 - The deployed `RelayVSRConditioning` and `VSRDecode` nodes have no width/height or scale-ratio input.
   The checkpoint/decoder pair determines the native output factor. `detail` changes added detail,
   not output dimensions.

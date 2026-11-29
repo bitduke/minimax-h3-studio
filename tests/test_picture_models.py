@@ -51,6 +51,8 @@ class PictureModelTests(APIAppTestCase):
             picture_form("missing"),
             picture_form("flux-klein-4b", 5),
             picture_form("qwen-image-21-turbo", 1, aspect_ratio="16:9"),
+            picture_form("ming-image-02-design", 1, aspect_ratio="16:9"),
+            picture_form("ming-image-02-design", 9),
             picture_form("flux-klein-4b", aspect_ratio="image"),
         ]:
             response = await self.client.post("/api/jobs", data=form)
@@ -58,6 +60,31 @@ class PictureModelTests(APIAppTestCase):
         self.assertEqual(self.store.count(), 0)
         self.assertEqual(list(self.settings.uploads.iterdir()), [])
         self.assertTrue(self.worker.queue.empty())
+
+    async def test_ming_presets_generation_and_oriented_edit(self):
+        model = "ming-image-02-design"
+        response = await self.client.get("/api/presets")
+        choice = next(p for p in (await response.json())["image"]["choices"] if p["id"] == model)
+        self.assertEqual((choice["max_refs"], choice["edit_follows_input"]), (8, True))
+        self.assertEqual((choice["models"]["sampler"], choice["edit_sampler"]), ("euler", "lcm"))
+        response = await self.client.post("/api/jobs", data=picture_form(model, aspect_ratio="9:16"))
+        self.assertEqual(response.status, 201, await response.text())
+        job = await response.json()
+        self.assertEqual((job["mode"], job["width"], job["height"]), ("t2i", *choice["sizes"]["9:16"]))
+        self.assertEqual((job["models"]["sampler"], job["models"]["steps"]), ("euler", 12))
+
+        jpeg = io.BytesIO()
+        exif = Image.Exif()
+        exif[274] = 6
+        Image.new("RGB", (64, 48)).save(jpeg, format="JPEG", exif=exif)
+        form = picture_form(model, 7)
+        form.add_field("image", jpeg.getvalue(), filename="rotated.jpg", content_type="image/jpeg")
+        response = await self.client.post("/api/jobs", data=form)
+        self.assertEqual(response.status, 201, await response.text())
+        job = await response.json()
+        self.assertEqual((job["mode"], len(job["refs"])), ("i2i", 8))
+        self.assertEqual((job["width"], job["height"]), tuple(choice["sizes"]["3:4"]))
+        self.assertEqual((job["models"]["sampler"], job["models"]["steps"]), ("lcm", 12))
 
     async def test_model_history_filters_old_moss_and_edits(self):
         self.store.create(mode="t2i", prompt="legacy", refs=[])

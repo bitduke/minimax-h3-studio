@@ -7,7 +7,7 @@ from engine_errors import Canceled
 
 
 def load_reference(path, *, preserve_alpha=False):
-    """Read EXIF orientation; retain Qwen alpha or composite RGB references over white."""
+    """Read EXIF orientation and retain alpha when supported by the model."""
     import numpy as np
     import torch
     from PIL import Image, ImageOps
@@ -82,7 +82,7 @@ class ImageRun:
         self.engine._check()
         return result
 
-    def save(self, images, image_path, thumb_path):
+    def save(self, images, image_path, thumb_path, *, editing=False):
         self.stage("saving")
         self.engine._save_picture(images[0], image_path)
         self.engine._save_thumb(images[0], thumb_path)
@@ -90,7 +90,7 @@ class ImageRun:
         names = list(self.timings)
         return {
             "steps": IMAGE_MODELS[self.choice]["steps"],
-            "models": image_model_info(self.choice),
+            "models": image_model_info(self.choice, editing=editing),
             "timings": {
                 name: round(
                     (self.timings[names[i + 1]] if i + 1 < len(names) else end)

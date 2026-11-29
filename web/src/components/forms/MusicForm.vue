@@ -55,13 +55,15 @@ defineExpose({ reuse })
 <template>
   <form class="generation-form" @submit.prevent="submit">
 
-      <div class="field">
+      <div class="field composer-primary">
         <label for="music-caption" class="field-label">Caption<span class="aside">Style, mood, vocals, arrangement</span></label>
         <textarea
           id="music-caption"
           v-model="musicCaption"
           class="textarea"
           rows="8"
+          data-composer-prompt
+          enterkeyhint="send"
           spellcheck="false"
           :placeholder="MUSIC_CAPTION_HINT"
         />

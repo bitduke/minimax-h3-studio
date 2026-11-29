@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 from pathlib import Path
+import urllib.error
+from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
@@ -65,6 +67,7 @@ GROUPS = (
     "pixal3d",
     "klein",
     "qwen-image",
+    "ming-image",
 )
 
 GROUPS = (*GROUPS, *AUDIO_GROUPS)
@@ -150,7 +153,7 @@ def manifest():
             path,
             sub,
             name,
-            ("image" if g in ("klein", "qwen-image") else families.get(name)),
+            ("image" if g in ("klein", "qwen-image", "ming-image") else families.get(name)),
         )
         for g, repo, path, sub, name in items
     ] + audio_manifest()
@@ -195,6 +198,15 @@ def main():
     args = p.parse_args()
 
     endpoint = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+    # ModelScope keeps copies of many Hugging Face repos under the same names and paths (not of every
+    # repo); a file it does not have is fetched from HF_ENDPOINT instead.
+    modelscope = (os.environ.get("H3_MODEL_SOURCE") or "").lower() == "modelscope"
+
+    def sources(repo, path):
+        if repo.startswith("https://"):
+            return [repo]
+        hf = f"{endpoint}/{repo}/resolve/main/{path}"
+        return [f"https://www.modelscope.cn/models/{repo}/resolve/master/{path}", hf] if modelscope else [hf]
     items = [
         it
         for it in manifest()
@@ -231,12 +243,16 @@ def main():
                 return None
             print(f"[{i}/{len(items)}] fetch   {sub}/{name}  ({repo})")
             dest.parent.mkdir(parents=True, exist_ok=True)
-            download(
-                (repo if repo.startswith("https://") else f"{endpoint}/{repo}/resolve/main/{path}"),
-                dest,
-                CHECKSUMS.get(name),
-                args.connections,
-            )
+            urls = sources(repo, path)
+            for n, url in enumerate(urls, 1):
+                try:
+                    download(url, dest, CHECKSUMS.get(name), args.connections)
+                    break
+                except urllib.error.HTTPError as e:
+                    # Only a file the mirror does not have moves on; other errors stay resumable from the same source.
+                    if e.code != 404 or n == len(urls):
+                        raise
+                    print(f"    not on {urlsplit(url).hostname}; trying {urlsplit(urls[n]).hostname}")
             if group == "audio-runtime":
                 install_runtime(audio_root)
         except Exception as e:

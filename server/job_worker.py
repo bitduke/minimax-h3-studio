@@ -9,6 +9,7 @@ import traceback
 from engine_errors import Canceled
 from runtime_memory import is_memory_error
 from job_views import job_strength
+from model_catalog import RELAYVSR_MODELS
 
 log = logging.getLogger("h3")
 
@@ -289,8 +290,9 @@ class Worker(threading.Thread):
                     thumb_path=self.settings.thumbs / thumb,
                     on_progress=on_progress,
                 )
-                if job["upscaler"] != "relayvsr":  # a job queued before SeedVR2 and FlashVSR were removed
-                    raise ValueError("this upscaler is no longer available")
+                # A job queued before SeedVR2, FlashVSR and the 4x factor were removed.
+                if job["upscaler"] != "relayvsr" or job["preset"] not in RELAYVSR_MODELS:
+                    raise ValueError("this upscale choice is no longer available")
                 result = self.engine.relayvsr_video(target=job["preset"], **paths)
                 self.store.update(
                     job_id,

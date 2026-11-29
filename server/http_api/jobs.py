@@ -4,6 +4,7 @@ from aiohttp import web
 from image_models import IMAGE_MODELS
 from audio_catalog import SPEECH_MODELS, ASR_MODELS
 import random
+from math import isfinite
 import time
 from model_catalog import (
     RELAYVSR_MAX_SHORT_SIDE,
@@ -29,6 +30,16 @@ async def list_jobs(request):
         offset = max(int(request.query.get("offset", "0")), 0)
     except ValueError:
         return bad_request("limit and offset must be integers")
+    before = request.query.get("before")
+    if before is not None:
+        try:
+            created_at, job_id = before.split(",", 1)
+            created_at = float(created_at)
+            if not isfinite(created_at) or not job_id or offset:
+                raise ValueError
+            before = (created_at, job_id)
+        except ValueError:
+            return bad_request("before must be a created_at,id cursor and cannot be combined with an offset")
     image_model = request.query.get("image_model")
     if image_model is not None and (kind != "image" or image_model not in IMAGE_MODELS):
         return bad_request("image_model requires kind=image and a known image model")
@@ -38,7 +49,7 @@ async def list_jobs(request):
     modes = HISTORY_KINDS[kind] if kind else None
     positions = queue_positions(store)
     return web.json_response(
-        [job_view(j, positions) for j in store.list(limit, offset, modes=modes, image_model=image_model, audio_model=audio_model)],
+        [job_view(j, positions) for j in store.list(limit, offset, modes=modes, image_model=image_model, audio_model=audio_model, before=before)],
         headers={"X-Total-Count": str(store.count(modes=modes, image_model=image_model, audio_model=audio_model))},
     )
 

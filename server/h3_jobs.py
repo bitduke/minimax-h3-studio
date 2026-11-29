@@ -83,11 +83,14 @@ class JobStore:
             params.append(audio_model)
         return (" WHERE " + " AND ".join(clauses) if clauses else ""), params
 
-    def list(self, limit=100, offset=0, modes=None, image_model=None, audio_model=None):
+    def list(self, limit=100, offset=0, modes=None, image_model=None, audio_model=None, before=None):
         where, params = self._mode_filter(modes, image_model, audio_model)
+        if before is not None:
+            where += (" AND " if where else " WHERE ") + "(created_at, id) < (?, ?)"
+            params.extend(before)
         with self._lock:
             rows = self._db.execute("SELECT * FROM jobs" + where +
-                                    " ORDER BY created_at DESC LIMIT ? OFFSET ?",
+                                    " ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?",
                                     [*params, limit, offset]).fetchall()
         return [self._decode(r) for r in rows]
 

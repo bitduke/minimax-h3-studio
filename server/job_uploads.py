@@ -8,7 +8,7 @@ from aiohttp import web
 from model_catalog import REF_VIDEO_MIN_SECONDS
 
 
-def read_image(field, upload):
+def read_image(field, upload, *, respect_orientation=False):
     """(bytes, suffix, (w, h)) for an uploaded picture, None when absent, raises ValueError if unreadable."""
     if not isinstance(upload, web.FileField):
         return None
@@ -18,6 +18,8 @@ def read_image(field, upload):
             img.verify()
         with Image.open(io.BytesIO(data)) as img:
             size = img.size
+            if respect_orientation and img.getexif().get(274) in (5, 6, 7, 8):
+                size = size[::-1]
     except Exception:
         raise ValueError(f"{field} is not a readable picture")
     suffix = Path(upload.filename or "").suffix.lower()

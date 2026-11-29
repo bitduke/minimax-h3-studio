@@ -20,16 +20,16 @@ def image_fields(form, common, settings):
         )
     uploads = []
     if isinstance(form.get("image"), web.FileField):
-        uploads.append(read_image("image", form.get("image")))
+        uploads.append(read_image("image", form.get("image"), respect_orientation=True))
     uploads += [
-        read_image("ref_image", u)
+        read_image("ref_image", u, respect_orientation=True)
         for u in form.getall("ref_image", [])
         if isinstance(u, web.FileField)
     ]
     if len(uploads) > p["max_refs"]:
         if not p["max_refs"]:
             raise ValueError(
-                "MOSS-Image supports generation only; choose Klein or Qwen for editing"
+                "MOSS-Image supports generation only; choose Klein, Qwen or Ming for editing"
             )
         raise ValueError(f"at most {p['max_refs']} input images")
     aspect = form.get("aspect_ratio") or ("image" if uploads else "1:1")
@@ -39,9 +39,9 @@ def image_fields(form, common, settings):
         w, h = uploads[0][2]
         ratio = w / h
     elif aspect in ASPECT_RATIOS:
-        if uploads and choice == "qwen-image-21-turbo":
+        if uploads and p.get("edit_follows_input"):
             raise ValueError(
-                "Qwen editing follows the first input image; use aspect_ratio=image"
+                f"{p['label']} editing follows the first input image; use aspect_ratio=image"
             )
         ratio = ASPECT_RATIOS[aspect]
     else:

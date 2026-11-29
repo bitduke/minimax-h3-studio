@@ -22,8 +22,8 @@ const PICTURE_HINT = {
 }
 </script>
 <template>
-    <div class="field">
-      <div class="field-label">
+    <div class="field composer-primary">
+      <div class="field-label composer-detail">
         <span>Prompt</span>
         <button type="button" class="btn quiet small" @click="emit('toggle-raw')">
           <component :is="rawMode ? PhRows : PhTextAlignLeft" :size="14" />
@@ -36,12 +36,14 @@ const PICTURE_HINT = {
         v-model="raw"
         class="textarea mono raw"
         rows="12"
+        data-composer-prompt
+        enterkeyhint="send"
         spellcheck="false"
         aria-label="Raw prompt"
         placeholder="integrated_multimodal_description: ..."
       />
       <div v-else class="sections">
-        <div v-for="s in SECTIONS" :key="s.key" class="section">
+        <div v-for="s in SECTIONS" :key="s.key" class="section" :class="{ 'composer-detail': s.key !== 'picture' }">
           <label :for="`sec-${s.key}`" class="section-label">
             {{ s.label }}<span class="mono tag">{{ mode === 'r2v' && s.refTag ? s.refTag : s.tag }}</span>
           </label>
@@ -50,6 +52,8 @@ const PICTURE_HINT = {
             v-model="sections[s.key]"
             class="textarea"
             :rows="s.rows"
+            :data-composer-prompt="s.key === 'picture' ? '' : undefined"
+            :enterkeyhint="s.key === 'picture' ? 'send' : undefined"
             spellcheck="false"
             :placeholder="s.key === 'picture' ? PICTURE_HINT[mode] : ''"
           />

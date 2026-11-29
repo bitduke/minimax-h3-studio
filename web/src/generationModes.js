@@ -8,6 +8,7 @@ export const generationModes = [
   { id: 't2i', family: 'picture', imageModel: 'moss', group: 'IMAGE', label: 'MOSS-Image', model: 'MOSS-Image', hint: 'Generate', short: 'MO', icon: PhImage },
   { id: 'flux-klein-4b', family: 'picture', imageModel: 'flux-klein-4b', group: 'IMAGE', label: 'FLUX.2 Klein 4B', model: '4-step · Generate & edit', hint: '4-step · Generate & edit', short: 'FL', icon: PhImage },
   { id: 'qwen-image-21-turbo', family: 'picture', imageModel: 'qwen-image-21-turbo', group: 'IMAGE', label: 'Qwen Image 2.1', model: '8-step Turbo · Generate & edit', hint: '8-step Turbo · Generate & edit', short: 'QW', icon: PhImage },
+  { id: 'ming-image-02-design', family: 'picture', imageModel: 'ming-image-02-design', group: 'IMAGE', label: 'Ming Image 0.2 Design', model: '12-step · Generate & edit', hint: '12-step · Generate & edit', short: 'MI', icon: PhImage },
   { id: 't2m', family: 'music', group: 'AUDIO', label: 'Compose music', model: 'MiniMax Music 3', icon: PhMusicNotes },
   { id: 'speech-qwen3_tts', family: 'speech', audioModel: 'qwen3_tts', group: 'SPEECH', label: 'Qwen3-TTS', model: '1.7B · Generate / clone / design', short: 'QT', icon: PhMicrophone },
   { id: 'speech-voxcpm2', family: 'speech', audioModel: 'voxcpm2', group: 'SPEECH', label: 'VoxCPM2', model: 'Generate / clone / design', short: 'VX', icon: PhMicrophone },

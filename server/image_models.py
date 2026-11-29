@@ -16,9 +16,13 @@ IMAGE = {
 }
 IMAGE_AREA = 1024 * 1024
 
-# Only the distilled 4-step Klein checkpoint and the standalone 8-step Qwen Turbo.
 KLEIN_REPO = "Comfy-Org/Flux-2-Klein-4B"
 QWEN_REPO = "Comfy-Org/Qwen-Image-2.1"
+MING_REPO = "Comfy-Org/Ming-Image"
+MING_MODEL = "ming-image-02-design"
+MING_UNET = "ming_image_0.2_design_int8_convrot.safetensors"
+MING_CLIP = "ming_image_0.2_ling_mini_2.0_int8_convrot.safetensors"
+MING_VAE = "ming_image_vae_bf16.safetensors"
 IMAGE_MODELS = {
     "moss": {
         "label": "MOSS-Image",
@@ -55,6 +59,21 @@ IMAGE_MODELS = {
         "sampler": "euler",
         "scheduler": "manual",
         "max_refs": 4,
+        "edit_follows_input": True,
+    },
+    MING_MODEL: {
+        "label": "Ming Image 0.2 Design",
+        "unet": MING_UNET,
+        "clip": MING_CLIP,
+        "vae": MING_VAE,
+        "clip_type": "qwen_image",
+        "steps": 12,
+        "cfg": 1.0,
+        "sampler": "euler",
+        "edit_sampler": "lcm",
+        "scheduler": "simple",
+        "max_refs": 8,
+        "edit_follows_input": True,
     },
 }
 QWEN_TURBO_SIGMAS = (
@@ -113,6 +132,9 @@ IMAGE_FILES = [
         "vae",
         "qwen_image_2.1_vae_bf16.safetensors",
     ),
+    ("ming-image", MING_REPO, f"diffusion_models/{MING_UNET}", "diffusion_models", MING_UNET),
+    ("ming-image", MING_REPO, f"text_encoders/{MING_CLIP}", "text_encoders", MING_CLIP),
+    ("ming-image", MING_REPO, f"vae/{MING_VAE}", "vae", MING_VAE),
 ]
 # Official Hugging Face LFS SHA256s: verify new downloads before publishing them.
 IMAGE_CHECKSUMS = {
@@ -122,10 +144,13 @@ IMAGE_CHECKSUMS = {
     "qwen_image_2.1_turbo_int8_convrot.safetensors": "8144a0182964aa8403ad6dbc011db837304167d235161b9aabaa8532e967314c",
     "qwen3vl_8b_int8_convrot.safetensors": "8bfd0f6e12abf2d2d697ecc888e5e90b0d6741d6708f05799f53afa560452e8f",
     "qwen_image_2.1_vae_bf16.safetensors": "bb21f7473051e1ac368515dd3f2e15cd44d7a11748ee8823e1ddca3e4876b7c9",
+    MING_UNET: "40732a86d99e47df8decc99acdee45ee42fd5d7ea6d3c70d5b6d40ec999a55a1",
+    MING_CLIP: "ea4403f8b20a46585273e277ea3ce505e0b96469e0b6ff3e9884654691fd9310",
+    MING_VAE: "7f5bed402dc8c77dc2e0ab1929a85d4df433b7cf7b599dfa8c353da98db0b90a",
 }
 
 
-def image_model_info(model="moss"):
+def image_model_info(model="moss", *, editing=False):
     p = IMAGE_MODELS[model]
     return {
         "id": model,
@@ -135,7 +160,7 @@ def image_model_info(model="moss"):
         "lora": None,
         "lora_strength": None,
         "steps": p["steps"],
-        "sampler": p["sampler"],
+        "sampler": p.get("edit_sampler", p["sampler"]) if editing else p["sampler"],
         "scheduler": p["scheduler"],
         "cfg": p["cfg"],
     }

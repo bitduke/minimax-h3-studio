@@ -25,7 +25,7 @@ curl --fail-with-body "$STUDIO_URL/api/presets"
 | Submission field | Model selector | Supported models | Returned `mode` |
 |---|---|---|---|
 | `kind=video` (default when omitted) | `lora` | MiniMax-H3 + LightX2V / larryvrh, FastH3 V2, FastH3 OmniRef | `t2v` / `i2v` / `fl2v` / `r2v` |
-| `kind=image` | `image_model` | `moss`, `flux-klein-4b`, `qwen-image-21-turbo` | `t2i` / `i2i` |
+| `kind=image` | `image_model` | `moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design` | `t2i` / `i2i` |
 | `kind=music` | None | MiniMax Music 3 | `t2m` |
 | `kind=3d` | None | Pixal3D | `i23d` |
 | `kind=speech` | `audio_model` | `qwen3_tts`, `voxcpm2`, `omnivoice` | `tts` |
@@ -159,21 +159,22 @@ Add `-F 'ref_video=@motion.mp4'` to reference motion, camera work and sound. Add
 | `moss` (default) | MOSS-Image | 25 | None; text-to-image only |
 | `flux-klein-4b` | FLUX.2 Klein 4B distilled model | 4 | Up to 4; generation and editing |
 | `qwen-image-21-turbo` | Qwen Image 2.1 Turbo | 8 | Up to 4; generation and editing |
+| `ming-image-02-design` | Ming Image 0.2 Design | 12 | Up to 8; generation and editing |
 
 Image parameters are `kind=image`, `image_model`, `prompt`, `aspect_ratio`, `seed`, and optional `image` / repeatable `ref_image` files for editing. The combined file count must not exceed the model's `max_refs`; `image` comes before `ref_image` inputs.
 
-Without references, `aspect_ratio` defaults to `1:1`. With references, it defaults to `image`, following the first input. Klein editing can use another supported ratio; **Qwen editing must follow the first image, using `image` or omitting the ratio**. Output sizes are approximately 1 MP, aligned to 16 pixels for Klein/MOSS and 32 for Qwen; see presets for exact dimensions. `resolution` and `steps` do not override image model dimensions or sampling steps.
+Without references, `aspect_ratio` defaults to `1:1`. With references, it defaults to `image`, following the first input. Klein editing can use another supported ratio. **Qwen and Ming editing follow the first image, using `image` or omitting the ratio**. Output sizes are approximately 1 MP, aligned to 16 pixels for Klein, Ming and MOSS, and 32 for Qwen. See presets for exact dimensions. `resolution` and `steps` do not override image model dimensions or sampling steps.
 
-### Text to image with any of the three models
+### Text to image
 
 ```bash
-# Use moss or qwen-image-21-turbo as image_model to select another model.
+# Set image_model to select the checkpoint.
 curl --fail-with-body "$STUDIO_URL/api/jobs" \
   -F kind=image -F image_model=flux-klein-4b -F aspect_ratio=16:9 -F seed=42 \
   --form-string 'prompt=A young zebra in a sunlit meadow, cinematic photography.'
 ```
 
-### Klein / Qwen image editing
+### Image editing
 
 ```bash
 curl --fail-with-body "$STUDIO_URL/api/jobs" \
@@ -181,11 +182,13 @@ curl --fail-with-body "$STUDIO_URL/api/jobs" \
   -F 'ref_image=@zebra.png' -F seed=42 \
   --form-string 'prompt=Add a red scarf around the zebra’s neck. Keep the pose and background unchanged.'
 
-# For Qwen editing, keep the file fields and set image_model=qwen-image-21-turbo.
+# Set image_model=qwen-image-21-turbo or image_model=ming-image-02-design to switch models.
 # For multiple inputs, repeat -F 'ref_image=@another.png' and describe their roles.
 ```
 
 Download the PNG from `picture_url` when complete. Jobs with reference images have `mode=i2i`; otherwise the mode is `t2i`.
+
+Ming uses Euler for `t2i` and LCM for `i2i`. Start a Ming generation prompt with `RGBA, 4-channel, transparent background` when the output should have transparency.
 
 ## 5. Music: MiniMax Music 3
 
@@ -355,7 +358,7 @@ curl --fail-with-body "$STUDIO_URL/api/jobs/$JOB_ID/upscale" \
 | Field | Default / range | Description |
 |---|---|---|
 | `upscaler` | `relayvsr` | The only upscaler. `seedvr2` and `flashvsr` have been removed and return 400. |
-| `target` | `2x`; `2x` / `4x` | Scale factor of the output. The output short side may not exceed 2176 px (4x of 544p). |
+| `target` | `2x` | Scale factor of the output, the only one. The output short side may not exceed 2176 px. |
 | `seed` | Optional | Upscaling seed. |
 
 Returns **201 and a new job object**. The original job is unchanged. The new job has `mode=upscale` and `source` set to the original job ID. Poll the new ID and download its `video_url` when complete. Frame rate and audio come from the source video.
@@ -375,6 +378,19 @@ curl --fail-with-body "$STUDIO_URL/api/upscale" \
 | `prompt` | Optional label shown in the history; not used for inference. |
 
 The response is a `mode=upscale` job with `source` null; the file is stored as its `input_media` and deleted with the job.
+
+### Exporting Full HD
+
+`POST /api/jobs/{id}/export` converts a completed video, including a RelayVSR result, to H.264 MP4 with AAC audio when present.
+
+```bash
+curl --fail-with-body "$STUDIO_URL/api/jobs/$JOB_ID/export" \
+  -d fps=30 -o clip-1080p.mp4
+```
+
+The `fps` form field accepts `source` (default) and `30`. The 30 fps option uses evenly spaced duplicate or dropped frames and keeps the audio at its original speed. The video duration is rounded to the nearest output frame. Portrait and square inputs export at 1080×1920, and landscape inputs at 1920×1080. The export center-crops close aspect ratios and pads other ratios to fit without stretching.
+
+The endpoint returns a video attachment and leaves the source file available for download. It uses system FFmpeg with libx264 on the CPU and accepts one active encode at a time (409 if busy).
 
 ## 10. Querying, downloading, canceling and deleting jobs
 
@@ -429,6 +445,8 @@ curl --fail-with-body "$STUDIO_URL/api/jobs?kind=asr&audio_model=qwen3_asr"
 ```
 
 Returns a JSON array, newest first. Omit `kind` for all jobs, or use `video`, `image`, `music`, `3d`, `speech` or `asr`. The `video` category includes upscales. `image_model` requires `kind=image`; `audio_model` requires the matching `kind=speech/asr`. `limit` defaults to 60 and is clamped to 1–500; `offset` defaults to 0. The `X-Total-Count` response header gives the total matching record count.
+
+For scrollback, pass `before=<created_at>,<id>` using the oldest record from the current page and keep the same filters. This returns records strictly older than the cursor even if newer jobs arrive. Leave `offset` at zero.
 
 ## 11. Complete Python example
 
