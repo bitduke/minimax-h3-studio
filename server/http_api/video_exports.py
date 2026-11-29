@@ -65,7 +65,7 @@ async def export_video(request):
         raise web.HTTPNotFound()
     if job["status"] != "done" or not job["video"] or min(job["width"] or 0, job["height"] or 0) <= 0:
         return bad_request("only finished videos can be exported")
-    fps = (await request.post()).get("fps", "source")
+    fps = (await request.post()).get("fps", "30")
     if fps not in ("source", "30"):
         return bad_request("fps must be source or 30")
     settings = request.app["settings"]

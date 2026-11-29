@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import ActionStrip from './ActionStrip.vue'
+import MediaShareButton from './MediaShareButton.vue'
+import PictureViewer from './PictureViewer.vue'
 import UpscaleMenu from './UpscaleMenu.vue'
 import VideoExport from './VideoExport.vue'
 import ModelPreview from './ModelPreview.vue'
@@ -100,9 +102,12 @@ onBeforeUnmount(() => observer?.disconnect())
         <PhSpeakerHigh v-if="isSpeech" :size="34" weight="duotone" /><PhMusicNotes v-else :size="34" weight="duotone" />
         <audio :src="job.audio_url" controls :preload="isSpeech ? 'metadata' : 'none'" />
       </div>
-      <a v-else-if="job.status === 'done' && job.picture_url" :href="job.picture_url" target="_blank" rel="noopener">
-        <img class="picture" :src="job.picture_url" :alt="job.prompt" loading="lazy" />
-      </a>
+      <PictureViewer
+        v-else-if="job.status === 'done' && job.picture_url"
+        :src="job.picture_url"
+        :alt="job.prompt"
+        :filename="`${job.image_model || 'moss'}_${job.id}.png`"
+      />
       <video
         v-else-if="job.status === 'done' && job.video_url"
         :src="job.video_url"
@@ -170,6 +175,7 @@ onBeforeUnmount(() => observer?.disconnect())
             <a v-if="job.video_url" class="btn small" :href="job.video_url" :download="`h3_${job.id}.mp4`">
               <PhDownloadSimple :size="14" />Download
             </a>
+            <MediaShareButton v-if="job.status === 'done' && job.video_url" :url="job.video_url" :filename="`h3_${job.id}.mp4`" mime="video/mp4" label="Save" />
             <VideoExport v-if="job.status === 'done' && job.video_url" :job="job" />
             <a v-if="job.audio_url" class="btn small" :href="job.audio_url" :download="`${isSpeech ? 'speech' : 'music'}_${job.id}.${isSpeech ? 'wav' : 'mp3'}`">
               <PhDownloadSimple :size="14" />Download
@@ -181,6 +187,7 @@ onBeforeUnmount(() => observer?.disconnect())
               <a class="btn icon small" :href="job.picture_url" :download="`${job.image_model || 'moss'}_${job.id}.png`" aria-label="Download" title="Download">
                 <PhDownloadSimple :size="14" />
               </a>
+              <MediaShareButton :url="job.picture_url" :filename="`${job.image_model || 'moss'}_${job.id}.png`" mime="image/png" label="Save" />
               <button class="btn small" title="Edit this picture with Klein or Qwen" @click="emit('use-edit', job)"><PhImage :size="14" />Edit</button>
               <button class="btn small" title="Turn this picture into a 3D model" @click="emit('use-3d', job)"><PhCube :size="14" />3D</button>
               <button class="btn small" title="Use as a reference image" @click="emit('use-ref', job)"><PhUserFocus :size="14" />Reference</button>
@@ -202,8 +209,7 @@ onBeforeUnmount(() => observer?.disconnect())
   overflow: hidden; display: flex; flex-direction: column; min-width: 0;
 }
 .screen { position: relative; background: var(--screen); max-height: 420px; width: 100%; }
-.screen video, .picture { width: 100%; height: 100%; display: block; object-fit: contain; background: var(--screen); }
-.screen > a { display: block; width: 100%; height: 100%; }
+.screen video { width: 100%; height: 100%; display: block; object-fit: contain; background: var(--screen); }
 .player {
   position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
   gap: 14px; padding: 16px; color: #dfe1e6;

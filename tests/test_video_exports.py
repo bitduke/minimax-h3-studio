@@ -28,7 +28,7 @@ class VideoExportTests(APIAppTestCase):
 
         response = await self.client.post(route, data={"fps": "random"})
         self.assertEqual(response.status, 400)
-        for fields, target_rate in (({}, 24), ({"fps": "30"}, 30)):
+        for fields, target_rate in (({}, 30), ({"fps": "source"}, 24)):
             with self.subTest(fps=target_rate):
                 response = await self.client.post(route, data=fields)
                 self.assertEqual(response.status, 200)

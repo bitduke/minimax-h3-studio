@@ -388,7 +388,7 @@ curl --fail-with-body "$STUDIO_URL/api/jobs/$JOB_ID/export" \
   -d fps=30 -o clip-1080p.mp4
 ```
 
-The `fps` form field accepts `source` (default) and `30`. The 30 fps option uses evenly spaced duplicate or dropped frames and keeps the audio at its original speed. The video duration is rounded to the nearest output frame. Portrait and square inputs export at 1080×1920, and landscape inputs at 1920×1080. The export center-crops close aspect ratios and pads other ratios to fit without stretching.
+The `fps` form field accepts `30` (default) and `source`. The 30 fps option uses evenly spaced duplicate or dropped frames and keeps the audio at its original speed. The video duration is rounded to the nearest output frame. Portrait and square inputs export at 1080×1920, and landscape inputs at 1920×1080. The export center-crops close aspect ratios and pads other ratios to fit without stretching.
 
 The endpoint returns a video attachment and leaves the source file available for download. It uses system FFmpeg with libx264 on the CPU and accepts one active encode at a time (409 if busy).
 

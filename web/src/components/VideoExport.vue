@@ -1,17 +1,19 @@
 <script setup>
 import { computed, onBeforeUnmount, ref, shallowRef } from 'vue'
-import { PhDownloadSimple } from '@phosphor-icons/vue'
+import { PhDownloadSimple, PhExport } from '@phosphor-icons/vue'
 import { api } from '../api'
+import { canShareFile, shareMediaFile } from '../mediaSave'
 
 const props = defineProps({ job: { type: Object, required: true } })
 const dialog = ref(null)
-const fps = ref('source')
+const fps = ref('30')
 const pending = ref(false)
 const error = ref('')
 const download = shallowRef(null)
 const titleId = computed(() => `export-title-${props.job.id}`)
 const size = computed(() => props.job.height >= props.job.width ? '1080 × 1920' : '1920 × 1080')
 const ready = computed(() => download.value?.fps === fps.value ? download.value : null)
+const canShareVideo = computed(() => canShareFile('video/mp4', `h3_${props.job.id}_1080p.mp4`))
 let controller
 
 function releaseDownload() {
@@ -30,15 +32,27 @@ async function prepare() {
   try {
     const blob = await api.exportVideo(props.job.id, rate, request.signal)
     if (request.signal.aborted) return
+    const name = `h3_${props.job.id}_1080p${rate === '30' ? '_30fps' : ''}.mp4`
     download.value = {
       fps: rate,
       url: URL.createObjectURL(blob),
-      name: `h3_${props.job.id}_1080p${rate === '30' ? '_30fps' : ''}.mp4`,
+      file: new File([blob], name, { type: 'video/mp4' }),
+      name,
     }
   } catch (err) {
     if (!request.signal.aborted) error.value = err.message
   } finally {
     pending.value = false
+  }
+}
+
+async function saveToPhotos() {
+  if (!ready.value?.file) return
+  error.value = ''
+  try {
+    await shareMediaFile(ready.value.file)
+  } catch (err) {
+    error.value = err?.message || 'Could not open share sheet'
   }
 }
 
@@ -59,17 +73,22 @@ onBeforeUnmount(() => {
       <label>
         Frame rate
         <select v-model="fps" class="input" :disabled="pending" @change="error = ''">
-          <option value="source">Keep source frame rate</option>
           <option value="30">30 fps (repeat frames)</option>
+          <option value="source">Keep source frame rate</option>
         </select>
       </label>
       <p v-if="pending" class="spec" role="status">Preparing video…</p>
       <p v-if="error" class="export-error" role="alert">{{ error }}</p>
       <div class="export-actions">
         <button class="btn" type="button" @click="dialog.close()">Close</button>
-        <a v-if="ready" class="btn primary" :href="ready.url" :download="ready.name">
-          <PhDownloadSimple :size="16" />Download MP4
-        </a>
+        <template v-if="ready">
+          <a class="btn" :class="{ primary: !canShareVideo }" :href="ready.url" :download="ready.name">
+            <PhDownloadSimple :size="16" />Download MP4
+          </a>
+          <button v-if="canShareVideo" class="btn primary" type="button" @click="saveToPhotos">
+            <PhExport :size="16" />Save to Photos
+          </button>
+        </template>
         <button v-else class="btn primary" type="submit" :disabled="pending">Prepare export</button>
       </div>
     </form>
@@ -91,5 +110,5 @@ h2 { margin: 0; font-size: 17px; }
 .export-error { color: var(--live); }
 label { display: grid; gap: 5px; font-size: 13px; }
 select { font: inherit; color: inherit; }
-.export-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.export-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
 </style>
