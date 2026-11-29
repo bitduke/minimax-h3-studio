@@ -21,6 +21,8 @@ const media = window.matchMedia(COMPACT_WORKSPACE)
 const compact = ref(media.matches)
 const settingsOpen = ref(false)
 const viewportHeight = ref('')
+const viewportTop = ref('')
+const keyboardOpen = ref(false)
 const { health, ready, offline, jobs, total, page, pages, pageList,
   loadingEarlier, earlierError, canLoadEarlier, loadEarlier, onHistoryScroll,
   nearLatest, showLatest, refresh, created, forget, goTo } = useJobHistory(history, compact, dailies)
@@ -130,12 +132,40 @@ function submitPrompt(event) {
   if (!event.repeat) event.target.form?.requestSubmit()
 }
 
-function resizeWorkspace() {
+let viewportFrame = 0
+let focusTimer = 0
+
+function syncViewport() {
   const follow = nearLatest()
   compact.value = media.matches
   const viewport = window.visualViewport
-  viewportHeight.value = compact.value && viewport?.scale === 1 ? `${viewport.height}px` : ''
+  const unzoomed = viewport && Math.abs((viewport.scale ?? 1) - 1) < 0.02
+  if (compact.value && unzoomed) {
+    viewportHeight.value = `${Math.round(viewport.height)}px`
+    const offset = Math.max(0, Math.round(viewport.offsetTop))
+    viewportTop.value = `${offset}px`
+    keyboardOpen.value = window.innerHeight - viewport.height > 100
+    if (offset > 0) window.scrollTo(0, 0)
+  } else {
+    viewportHeight.value = ''
+    viewportTop.value = ''
+    keyboardOpen.value = false
+  }
   if (follow && compact.value) showLatest()
+}
+
+function resizeWorkspace() {
+  cancelAnimationFrame(viewportFrame)
+  syncViewport()
+  viewportFrame = requestAnimationFrame(syncViewport)
+}
+
+function onFocusChange() {
+  if (!compact.value) return
+  resizeWorkspace()
+  // iOS Safari may shift visualViewport after the keyboard animation settles.
+  clearTimeout(focusTimer)
+  focusTimer = setTimeout(resizeWorkspace, 250)
 }
 
 function onVisible() {
@@ -145,6 +175,9 @@ function onVisible() {
 onMounted(async () => {
   media.addEventListener('change', resizeWorkspace)
   window.visualViewport?.addEventListener('resize', resizeWorkspace)
+  window.visualViewport?.addEventListener('scroll', resizeWorkspace)
+  window.addEventListener('focusin', onFocusChange)
+  window.addEventListener('focusout', onFocusChange)
   document.addEventListener('visibilitychange', onVisible)
   resizeWorkspace()
   try {
@@ -170,14 +203,24 @@ onMounted(async () => {
   clock = setInterval(() => { now.value = Date.now() }, 1000)
 })
 onUnmounted(() => {
+  cancelAnimationFrame(viewportFrame)
+  clearTimeout(focusTimer)
   media.removeEventListener('change', resizeWorkspace)
   window.visualViewport?.removeEventListener('resize', resizeWorkspace)
+  window.visualViewport?.removeEventListener('scroll', resizeWorkspace)
+  window.removeEventListener('focusin', onFocusChange)
+  window.removeEventListener('focusout', onFocusChange)
   document.removeEventListener('visibilitychange', onVisible)
   clearInterval(clock)
 })
 </script>
 
 <template>
+  <div
+    class="app-shell"
+    :class="{ 'keyboard-open': keyboardOpen }"
+    :style="{ '--viewport-height': viewportHeight || undefined, '--viewport-top': viewportTop || undefined }"
+  >
   <header class="top">
     <div class="brand">
       <Logo :size="24" :live="!!health?.running" />
@@ -192,7 +235,7 @@ onUnmounted(() => {
     </div>
   </header>
 
-  <main class="layout" :style="{ '--viewport-height': viewportHeight || undefined }">
+  <main class="layout">
     <ModeNav v-model="mode" />
     <aside class="composer">
       <div class="composer-tools">
@@ -282,6 +325,7 @@ onUnmounted(() => {
     </section>
   </main>
   <ConfirmDialog ref="confirmer" />
+  </div>
 </template>
 
 <style scoped>
@@ -350,17 +394,26 @@ onUnmounted(() => {
 .load-error pre { white-space: pre-wrap; font-size: 11px; color: var(--live); }
 
 @media (max-width: 960px) {
-  .top { --header-gutter: 16px; }
+  .app-shell {
+    position: fixed; left: 0; right: 0;
+    top: var(--viewport-top, 0px);
+    height: var(--viewport-height, 100dvh);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .app-shell.keyboard-open { --safe-bottom: 0px; }
+  .top { --header-gutter: 16px; position: relative; flex: none; }
   .layout {
     --layout-gutter: 16px;
     --workspace-height: calc(var(--viewport-height, 100dvh) - var(--header-height));
+    flex: 1 1 auto; min-height: 0; width: 100%;
     grid-template-columns: 160px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
-    height: var(--workspace-height);
+    height: auto;
     padding-top: 4px;
     column-gap: 16px; row-gap: 8px;
     align-items: stretch;
   }
+  .app-shell.keyboard-open .layout { padding-bottom: 6px; }
   .mode-nav { grid-area: 1 / 1 / span 2; position: static; min-height: 0; max-height: none; }
   .composer {
     grid-area: 2 / 2; position: static; height: auto;
