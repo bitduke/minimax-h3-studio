@@ -168,7 +168,7 @@ LORAS = {k: LORAS[k] for k in _order}
 # Recommended model choice per (family, resolution), used when a request names none.
 DEFAULT_LORAS = {
     "fl2va": {"544p": "larryvrh-v4-sparse", "768p": "larryvrh-v4-sparse"},
-    "ref2va": {"544p": "fasth3-omniref", "768p": "fasth3-omniref"},
+    "ref2va": {"544p": "pika-flex-ref2va-sparse-all", "768p": "pika-flex-ref2va-sparse-all"},
 }
 
 # Jobs created before LoRA selection stored a combined preset id instead. All of these name

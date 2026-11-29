@@ -117,7 +117,7 @@ class SubmissionsTests(APIAppTestCase):
             if mode == "fl2v":
                 self.assertIn("<Picture 2>", job["prompt"])
             if mode == "r2v":
-                self.assertEqual(job["lora"], "fasth3-omniref")
+                self.assertEqual(job["lora"], "pika-flex-ref2va-sparse-all")
         response = await self.client.post(
             "/api/jobs", data=png_form(prompt="Invalid", last_image=True)
         )

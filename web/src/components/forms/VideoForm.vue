@@ -83,7 +83,11 @@ function pickGroup(id) { group.value = id; pickedGroup.value = id }
 watch(groupOptions, (opts) => {
   if (!opts.length) return
   if (opts.some((g) => g.id === pickedGroup.value)) group.value = pickedGroup.value
-  else if (!opts.some((g) => g.id === group.value)) group.value = opts[0].id
+  else if (!opts.some((g) => g.id === group.value)) {
+    const defId = props.defaultLoras?.[FAMILY[mode.value]]?.[resolution.value]
+    const defGroup = props.loras?.find((l) => l.id === defId)?.group
+    group.value = opts.some((g) => g.id === defGroup) ? defGroup : opts[0].id
+  }
 }, { immediate: true })
 const loraOptions = computed(() => (props.loras || []).filter(
   (l) => l.group === group.value && l.family === FAMILY[mode.value] && l.resolutions.includes(resolution.value)))
