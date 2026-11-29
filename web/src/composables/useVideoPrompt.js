@@ -87,5 +87,17 @@ function loadPrompt(text, m) {
   return parsed?.descs || []
 }
 
-  return { prompt, hasContent, toggleRaw, loadPrompt }
+function applySavedPrompt(text) {
+  const parsed = parse(text, mode.value) || parse(text, mode.value === 'r2v' ? 't2v' : 'r2v')
+  if (parsed) {
+    sections.value = parsed.sections
+    rawMode.value = false
+  } else if (rawMode.value) {
+    raw.value = text
+  } else {
+    sections.value = { ...sections.value, picture: text }
+  }
+}
+
+  return { prompt, hasContent, toggleRaw, loadPrompt, applySavedPrompt }
 }

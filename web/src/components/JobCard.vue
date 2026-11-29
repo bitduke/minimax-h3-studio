@@ -9,10 +9,11 @@ import VideoExport from './VideoExport.vue'
 import ModelPreview from './ModelPreview.vue'
 import TranscriptResult from './TranscriptResult.vue'
 import { shortModel } from '../models'
-import { PhCube, PhArrowCounterClockwise, PhDownloadSimple, PhFilmStrip, PhImage, PhMusicNotes, PhSpeakerHigh, PhStop, PhTrash, PhUserFocus, PhWarningCircle } from '@phosphor-icons/vue'
+import { promptCategoryForMode } from '../composables/useSavedPrompts'
+import { PhBookmarkSimple, PhCube, PhArrowCounterClockwise, PhDownloadSimple, PhFilmStrip, PhImage, PhMusicNotes, PhSpeakerHigh, PhStop, PhTrash, PhUserFocus, PhWarningCircle } from '@phosphor-icons/vue'
 
 const props = defineProps({ job: Object, now: Number, upscale: Object })
-const emit = defineEmits(['cancel', 'remove', 'reuse', 'use-ref', 'use-frame', 'use-audio', 'use-3d', 'use-edit', 'use-voice', 'upscale'])
+const emit = defineEmits(['cancel', 'remove', 'reuse', 'save-prompt', 'use-ref', 'use-frame', 'use-audio', 'use-3d', 'use-edit', 'use-voice', 'upscale'])
 
 const STAGES = { preprocessing: 'Preparing audio', synthesizing: 'Generating speech', transcribing: 'Transcribing audio', loading: 'Loading model', composing: 'Writing the song', encoding: 'Reading the prompt', sampling: 'Generating picture and sound', decoding: 'Decoding video', saving: 'Saving file', reading: 'Reading the video', upscaling: 'Upscaling' }
 const MODES = { tts: 'Speech', asr: 'Transcription', i23d: '3D', t2v: 'Text', i2v: 'First frame', fl2v: 'First + last', r2v: 'Reference', t2i: 'Picture', i2i: 'Image edit', t2m: 'Music', upscale: 'Upscale' }
@@ -35,6 +36,7 @@ const isASR = computed(() => props.job.mode === 'asr')
 const isNativeAudio = computed(() => isSpeech.value || isASR.value)
 const isMusic = computed(() => props.job.mode === 't2m')
 const isUpscale = computed(() => props.job.mode === 'upscale')
+const canSavePrompt = computed(() => !!promptCategoryForMode(props.job.mode) && !!props.job.prompt?.trim())
 const overall = computed(() => {
   const spans = is3D.value ? MESH_SPANS : isPicture.value ? PICTURE_SPANS : isMusic.value ? MUSIC_SPANS
     : isUpscale.value ? UPSCALE_SPANS : SPANS
@@ -197,6 +199,9 @@ onBeforeUnmount(() => observer?.disconnect())
               <button class="btn small" title="Use as the first frame" @click="emit('use-frame', job)"><PhFilmStrip :size="14" />Frame</button>
             </template>
             <UpscaleMenu v-if="upscalers.length" :upscalers="upscalers" @select="(upscaler, target) => emit('upscale', job, upscaler, target)" />
+            <button v-if="canSavePrompt" class="btn small" title="Save prompt for quick reuse" @click="emit('save-prompt', job)">
+              <PhBookmarkSimple :size="14" />Save prompt
+            </button>
             <button class="btn icon small danger" aria-label="Delete" @click="emit('remove', job)"><PhTrash :size="14" /></button>
           </template>
         </ActionStrip>

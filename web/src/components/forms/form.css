@@ -115,7 +115,7 @@
   .composer-scroll:not(.is-expanded) .generation-form :is(.composer-detail, .composer-primary .help, .composer-primary .tag, .composer-attachment .help, .estimate) {
     display: none;
   }
-  .composer-scroll:not(.is-expanded) .composer-primary { grid-column: 1; }
+  .composer-scroll:not(.is-expanded) .composer-primary { grid-column: 1; min-width: 0; }
   .composer-scroll:not(.is-expanded) .composer-primary :is(label.field-label, label.section-label) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
   }

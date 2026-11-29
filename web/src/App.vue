@@ -5,6 +5,7 @@ import { api } from './api'
 import { useJobHistory } from './composables/useJobHistory'
 import { COMPACT_WORKSPACE, trackSubmission } from './composables/useGeneration'
 import ConfirmDialog from './components/ConfirmDialog.vue'
+import SavePromptDialog from './components/SavePromptDialog.vue'
 import GenerateForm from './components/GenerateForm.vue'
 import JobCard from './components/JobCard.vue'
 import ModeNav from './components/ModeNav.vue'
@@ -61,6 +62,7 @@ const asr = ref(null)
 const upscale = ref(null)
 const form = ref(null)
 const confirmer = ref(null)
+const promptSaver = ref(null)
 const now = ref(Date.now())
 let clock = null
 
@@ -297,6 +299,7 @@ onUnmounted(() => {
           @cancel="cancel"
           @remove="remove"
           @reuse="(job, withSeed) => useInComposer('reuse', job, { withSeed })"
+          @save-prompt="promptSaver?.open($event)"
           @use-ref="useInComposer('useAsRef', $event)"
           @use-frame="useInComposer('useAsFrame', $event)"
           @use-audio="useInComposer('useAsAudio', $event)"
@@ -325,6 +328,7 @@ onUnmounted(() => {
     </section>
   </main>
   <ConfirmDialog ref="confirmer" />
+  <SavePromptDialog ref="promptSaver" />
   </div>
 </template>
 

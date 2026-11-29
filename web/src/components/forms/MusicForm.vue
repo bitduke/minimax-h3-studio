@@ -2,6 +2,7 @@
 import { computed, ref, toRefs } from 'vue'
 import { useDraft, useJobSubmission, fileFrom } from '../../composables/useGeneration'
 import { shortModel } from '../../models'
+import SavedPromptBar from '../SavedPromptBar.vue'
 import FormFooter from './FormFooter.vue'
 const MUSIC_CAPTION_HINT = `Global Metadata: Lo-fi hip-hop, 78 BPM, D flat major. Laid-back and dreamy, late-night study mood.
 
@@ -57,6 +58,7 @@ defineExpose({ reuse })
 
       <div class="field composer-primary">
         <label for="music-caption" class="field-label">Caption<span class="aside">Style, mood, vocals, arrangement</span></label>
+        <SavedPromptBar category="music" @pick="(item) => { musicCaption = item.prompt; if (item.lyrics) musicLyrics = item.lyrics }" />
         <textarea
           id="music-caption"
           v-model="musicCaption"

@@ -3,6 +3,7 @@ import { computed, ref, toRefs } from 'vue'
 import { useDraft, useJobSubmission, fileFrom } from '../../composables/useGeneration'
 import { shortModel } from '../../models'
 import RefImages from '../RefImages.vue'
+import SavedPromptBar from '../SavedPromptBar.vue'
 import FormFooter from './FormFooter.vue'
 
 const props = defineProps({ picture: Object, aspects: Array, ready: Boolean, imageModel: { type: String, default: 'moss' } })
@@ -76,6 +77,7 @@ defineExpose({ reuse, useAsEdit })
     </div>
     <div class="field composer-primary">
       <label for="pic-prompt" class="field-label">{{ editing ? 'Edit instruction' : 'Prompt' }}</label>
+      <SavedPromptBar category="picture" @pick="(item) => { picPrompt = item.prompt }" />
       <textarea id="pic-prompt" v-model="picPrompt" class="textarea" rows="7" spellcheck="false" data-composer-prompt enterkeyhint="send"
         :placeholder="editing ? 'Give the zebra a red knitted scarf. Preserve its pose, stripes and the white background.' : '3D animated film style, a young zebra foal, full body, side view, plain white background'" />
       <p class="help">{{ editing ? 'A precise change works best. Keep the parts you want to preserve in the instruction.' : 'Describe subject, style, framing and background.' }}</p>

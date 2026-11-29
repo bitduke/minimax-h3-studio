@@ -1,10 +1,11 @@
 <script setup>
 import { PhTextAlignLeft, PhRows } from '@phosphor-icons/vue'
+import SavedPromptBar from '../SavedPromptBar.vue'
 const rawMode = defineModel('rawMode')
 const raw = defineModel('raw')
 const sections = defineModel('sections')
 defineProps({ mode: String })
-const emit = defineEmits(['toggle-raw'])
+const emit = defineEmits(['toggle-raw', 'pick-prompt'])
 const SECTIONS = [
   { key: 'picture', tag: 'integrated_multimodal_description', label: 'Picture', rows: 6,
     help: 'Style, subject, action, camera and light. Put dialogue inline: <d>[English] Hello.</d>',
@@ -30,6 +31,7 @@ const PICTURE_HINT = {
           {{ rawMode ? 'Sections' : 'Raw prompt' }}
         </button>
       </div>
+      <SavedPromptBar category="video" @pick="emit('pick-prompt', $event)" />
 
       <textarea
         v-if="rawMode"

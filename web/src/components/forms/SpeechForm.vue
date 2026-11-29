@@ -2,6 +2,7 @@
 import { computed, ref, toRefs } from 'vue'
 import { useDraft, useJobSubmission, fileFrom } from '../../composables/useGeneration'
 import AudioUpload from '../AudioUpload.vue'
+import SavedPromptBar from '../SavedPromptBar.vue'
 import FormFooter from './FormFooter.vue'
 const props = defineProps({ speech: Object, audioModel: String, ready: Boolean })
 const emit = defineEmits(['created'])
@@ -48,7 +49,7 @@ defineExpose({ reuse, useAsVoice })
       <p v-if="audioModel === 'voxcpm2'" class="help">Voice descriptions are applied using VoxCPM2’s native style prompt.</p>
     </div>
     <div v-if="speechMode === 'generate' && choice?.voices?.length" class="field"><label for="speech-voice" class="field-label">Voice preset</label><select id="speech-voice" v-model="voice" class="input"><option v-for="v in choice.voices" :key="v" :value="v">{{ v }}</option></select></div>
-    <div class="field composer-primary"><label for="speech-text" class="field-label">Text to speak<span class="aside mono">{{ text.length }}/4000</span></label><textarea id="speech-text" v-model="text" class="textarea" rows="8" maxlength="4000" data-composer-prompt enterkeyhint="send" placeholder="A gentle spring breeze carries cherry blossoms through the air. Wishing you a wonderful day." /></div>
+    <div class="field composer-primary"><label for="speech-text" class="field-label">Text to speak<span class="aside mono">{{ text.length }}/4000</span></label><SavedPromptBar category="speech" @pick="(item) => { text = item.prompt }" /><textarea id="speech-text" v-model="text" class="textarea" rows="8" maxlength="4000" data-composer-prompt enterkeyhint="send" placeholder="A gentle spring breeze carries cherry blossoms through the air. Wishing you a wonderful day." /></div>
     <div v-if="choice?.language" class="field"><label for="speech-language" class="field-label">Language</label><template v-if="audioModel === 'omnivoice'"><input id="speech-language" v-model="language" class="input" list="speech-languages" placeholder="auto, ISO code or language name" /><datalist id="speech-languages"><option v-for="(label, id) in speech?.languages" :key="id" :value="id">{{ label }}</option></datalist></template><select v-else id="speech-language" v-model="language" class="input"><option v-for="(label, id) in speech?.languages" :key="id" :value="id">{{ label }}</option></select></div>
     <p class="help">{{ choice?.label }} · audio.cpp · CUDA · WAV output</p>
     <FormFooter v-model:seed="seed" :ready="ready" :submitting="submitting" :can-submit="!!canSubmit" :error="error" :label="speechMode === 'clone' ? 'Generate cloned speech' : speechMode === 'design' ? 'Generate designed voice' : 'Generate speech'"><span>{{ modes[speechMode] }}</span><span class="muted">Native CUDA runtime</span></FormFooter>

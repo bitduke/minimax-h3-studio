@@ -131,7 +131,7 @@ const ticks = computed(() => {
   return Array.from({ length: hi - lo + 1 }, (_, i) => lo + i)
 })
 
-const { prompt, hasContent, toggleRaw, loadPrompt } = useVideoPrompt({ mode, refs, refVideos, frames, rawMode, raw, sections, error })
+const { prompt, hasContent, toggleRaw, loadPrompt, applySavedPrompt } = useVideoPrompt({ mode, refs, refVideos, frames, rawMode, raw, sections, error })
 
 // Measured on the RTX 4090 (int8 bases, kitchen CUDA + triton backends): sampling seconds per step per second of video.
 // Dense choices use sage attention; FastH3 runs VSA and the `sparse` choices Sol-Attn, which make steps cheaper. Sparse
@@ -294,7 +294,7 @@ defineExpose({ reuse, useAsRef, useAsFrame, useAsAudio })
       <p v-if="lastFile && !imageFile" class="help warn">A last frame needs a first frame.</p>
     </div>
 
-    <VideoPromptFields v-model:raw-mode="rawMode" v-model:raw="raw" v-model:sections="sections" :mode="mode" @toggle-raw="toggleRaw" />
+    <VideoPromptFields v-model:raw-mode="rawMode" v-model:raw="raw" v-model:sections="sections" :mode="mode" @toggle-raw="toggleRaw" @pick-prompt="(item) => applySavedPrompt(item.prompt)" />
 
     <div class="field">
       <span class="field-label">Guide audio<span class="aside">Optional; the shot is generated to match it</span></span>
