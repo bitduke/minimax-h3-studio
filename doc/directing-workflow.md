@@ -71,8 +71,8 @@ outputs/<title>/
 ```
 
 Keep committed documentation and reusable scripts in English. Production notes may use the user's language;
-H3 prompts use English descriptions with dialogue in its actual spoken language. Every local Python command
-must use `/Users/zxc/miniconda3/bin/python` (conda base), including helper scripts and pip.
+H3 prompts use English descriptions with dialogue in its actual spoken language. Use `python3` for local
+helper scripts and `python3 -m pip` to manage packages for that interpreter.
 
 Before storyboarding or generating reference images, write down:
 
@@ -155,6 +155,15 @@ prop state, geography, lighting and sound. Write how the outgoing state leads in
 Use motivated reaction cuts, matched motion, a reveal/payoff, or an establishing shot for a location change.
 Maintain the 180-degree axis unless the change is deliberately established. Avoid repeating the same action
 on both sides of a cut or teleporting a prop between hands.
+
+For a scene that spans several generated clips, record the full cast still present at the end of each clip
+and at the start of the next. Include silent characters and record each person's position relative to
+the set or other characters, posture, and ongoing action. Carry this blocking into the next prompt.
+Use R2V for these joins and include references for the entire cast still in the scene and the location.
+For example, if Jun takes over the dialogue, state that Mei remains seated at the left end of the table,
+holding her cup and listening in silence. Keep her visible when the storyboard calls for her. When a
+planned close-up puts her out of frame, specify where she remains off camera. Write any entrance, exit,
+or repositioning into the story beat and the prompt.
 
 Separate jobs do not share audio buffers or motion state. A prompt cannot guarantee a seamless voice or music
 bridge between them. Finish a sentence within its segment; place cuts at natural pauses or sound events.
@@ -536,6 +545,8 @@ ffmpeg -i clips/S001.mp4 -af volumedetect -vn -f null -
 
 Check identity/costume, location geometry/light, intended action and reaction, prop states, anatomy,
 unwanted text, timing and opening/closing state. Review adjacent clips together, not only in isolation.
+Compare the cast and blocking at both sides of each join. Regenerate any take where a character who
+should remain visible disappears or where a character's position changes without a planned movement.
 In fast mode, compare the faces in the last link of each chain against the character cards; if drift is visible, end the chain
 earlier and re-anchor the next segment with a composed frame. A chained segment's last frame must also pass
 the first-frame check, since it becomes the next segment's start.

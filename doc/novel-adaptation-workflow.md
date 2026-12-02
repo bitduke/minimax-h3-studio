@@ -55,10 +55,10 @@ several separate releases by default. Its internal 5–15 s video segments are a
 ## 3. Preserve or prepare chapter files
 
 Use the existing reliable chapter files/index. If the book is not yet divided, preserve the original under
-`source/` and run the repository's standard-library splitter with conda base:
+`source/` and run the repository's standard-library splitter:
 
 ```bash
-/Users/zxc/miniconda3/bin/python -I scripts/split_book.py 'outputs/<novel-title>/source/book.epub' 'outputs/<novel-title>/source'
+python3 -I scripts/split_book.py 'outputs/<novel-title>/source/book.epub' 'outputs/<novel-title>/source'
 ```
 
 The splitter handles EPUB spine text and TXT decoded as UTF-8/GB18030. It recognizes several chapter-heading
