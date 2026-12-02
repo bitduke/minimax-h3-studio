@@ -1,5 +1,6 @@
 <script setup>
 import { PhArrowUp, PhShuffle } from '@phosphor-icons/vue'
+import { voiceInputActive } from '../../composables/useVoiceInput'
 const seed = defineModel('seed', { default: '' })
 defineProps({ ready: Boolean, submitting: Boolean, canSubmit: Boolean, error: String, label: String, seedVisible: { type: Boolean, default: true } })
 </script>
@@ -13,7 +14,7 @@ defineProps({ ready: Boolean, submitting: Boolean, canSubmit: Boolean, error: St
   </div>
   <div class="submit">
     <span class="estimate"><slot /></span>
-    <button type="submit" class="btn primary go" :disabled="!canSubmit" :aria-label="submitting ? 'Submitting' : label">
+    <button type="submit" class="btn primary go" :disabled="!canSubmit || voiceInputActive" :aria-label="submitting ? 'Submitting' : label">
       <span>{{ submitting ? 'Submitting' : label }}</span>
       <PhArrowUp class="send-icon" :size="18" weight="bold" />
     </button>

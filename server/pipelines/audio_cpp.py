@@ -131,3 +131,41 @@ def transcribe(engine, *, model, source_path, options, folder, job_id, on_progre
         "models": model_info(model),
         "timings": {"transcribing": round(time.perf_counter() - start, 1)},
     }
+
+
+def dictate(engine, *, source_path, language="auto"):
+    """Direct Qwen3-ASR recognition for prompt voice input without persisting job files."""
+    start = time.perf_counter()
+    runtime = engine.audio_cpp
+    if runtime is None:
+        raise RuntimeError("audio.cpp is not configured")
+    with tempfile.TemporaryDirectory(prefix="dictate-") as temp:
+        wav = Path(temp) / "input.wav"
+        duration = to_wav(
+            source_path,
+            wav,
+            sample_rate=16000,
+            check=engine._check,
+            preserve_timeline=False,
+        )
+        request = {
+            "model": "qwen3_asr",
+            "audio": str(wav),
+            "options": {
+                "return_timestamps": False,
+                "preserve_punctuation": True,
+            },
+        }
+        if language and language != "auto":
+            request["language"] = LANGUAGES.get(language, language)
+        raw = runtime.infer(
+            "qwen3_asr", "/v1/audio/transcriptions/details", request, engine._check
+        )
+        engine._check()
+    return {
+        "text": str(raw.get("text", "")).strip(),
+        "language": raw.get("language"),
+        "seconds": round(duration, 2),
+        "models": model_info("qwen3_asr"),
+        "timings": {"transcribing": round(time.perf_counter() - start, 1)},
+    }

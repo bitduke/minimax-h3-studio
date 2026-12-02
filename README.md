@@ -531,6 +531,10 @@ It also takes `--first-frame`, `--last-frame`, repeated `--ref-image`, `--jobs-j
 
 [doc/novel-adaptation-workflow.md](doc/novel-adaptation-workflow.md) extends that route to novels: one source chapter per independent film, resuming the earliest unfinished chapter, adapting its essential plot before storyboarding, and sharing versioned character/location references and progress records across chapters.
 
+For a continuous film or serialized drama, choose the relevant style for casting, staging, and art direction. [Long-Form Film workflow](doc/long-form-film-workflow.md), [Live-Action Drama](doc/long-form-film-styles/live-action-drama.md), and [Comic Drama](doc/long-form-film-styles/comic-drama.md).
+
+For story-first commerce videos (`带货创意视频`), use the Short Series style. It covers the 75/25 story-to-product structure, nine creative formats, and real-photo product shots. [Creative Commerce Video](doc/short-series-styles/commerce-video.md)
+
 ## Development
 
 ```bash

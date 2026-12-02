@@ -40,4 +40,10 @@ export const api = {
     return res.blob()
   },
   remove: (id) => request('DELETE', `/api/jobs/${id}`),
+  dictate: (blob, filename = 'recording.webm', language = 'auto') => {
+    const form = new FormData()
+    form.append('audio', blob, filename)
+    if (language && language !== 'auto') form.append('language', language)
+    return request('POST', '/api/dictate', form)
+  },
 }

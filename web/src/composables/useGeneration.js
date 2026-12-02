@@ -1,5 +1,6 @@
 import { inject, reactive, ref, watch } from 'vue'
 import { api } from '../api'
+import { voiceInputActive } from './useVoiceInput'
 
 export const COMPACT_WORKSPACE = '(max-width: 960px)'
 export const trackSubmission = Symbol('trackSubmission')
@@ -27,7 +28,7 @@ export function useJobSubmission(emit) {
   const submitting = ref(false)
   const error = ref('')
   async function send(fields) {
-    if (submitting.value) return
+    if (submitting.value || voiceInputActive.value) return
     const compact = window.matchMedia(COMPACT_WORKSPACE).matches
     error.value = ''
     submitting.value = true

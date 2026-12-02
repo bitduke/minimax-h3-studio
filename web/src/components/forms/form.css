@@ -16,6 +16,13 @@
 
 .sections { display: flex; flex-direction: column; gap: 14px; }
 .section { display: flex; flex-direction: column; gap: 6px; }
+.field-head, .section-head {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px;
+}
+.field-head > :first-child, .section-head > :first-child { margin-right: auto; }
+.field-head > .field-label { justify-content: flex-start; min-width: 0; }
+.field-head > .field-label .aside { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.section-head > .section-label { min-width: 0; flex-wrap: wrap; }
 .section-label { display: flex; align-items: baseline; gap: 8px; font-size: 13px; font-weight: 600; }
 .tag { font-size: 10.5px; font-weight: 400; color: var(--muted); }
 .raw { font-size: 12.5px; }
@@ -118,6 +125,9 @@
   .composer-scroll:not(.is-expanded) .composer-primary { grid-column: 1; min-width: 0; }
   .composer-scroll:not(.is-expanded) .composer-primary :is(label.field-label, label.section-label) {
     position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%);
+  }
+  .composer-scroll:not(.is-expanded) .composer-primary :is(.field-head, .section-head) {
+    justify-content: flex-end; gap: 4px 6px;
   }
   .composer-scroll:not(.is-expanded) [data-composer-prompt] {
     min-height: 42px; height: 58px; max-height: 100px; resize: none;

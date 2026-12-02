@@ -3,6 +3,7 @@ import { computed, ref, toRefs } from 'vue'
 import { useDraft, useJobSubmission, fileFrom } from '../../composables/useGeneration'
 import { shortModel } from '../../models'
 import SavedPromptBar from '../SavedPromptBar.vue'
+import VoiceInputButton from '../VoiceInputButton.vue'
 import FormFooter from './FormFooter.vue'
 const MUSIC_CAPTION_HINT = `Global Metadata: Lo-fi hip-hop, 78 BPM, D flat major. Laid-back and dreamy, late-night study mood.
 
@@ -57,7 +58,14 @@ defineExpose({ reuse })
   <form class="generation-form" @submit.prevent="submit">
 
       <div class="field composer-primary">
-        <label for="music-caption" class="field-label">Caption<span class="aside">Style, mood, vocals, arrangement</span></label>
+        <div class="field-head">
+          <label for="music-caption" class="field-label">Caption<span class="aside">Style, mood, vocals, arrangement</span></label>
+          <VoiceInputButton
+            id="music-caption"
+            label="Caption"
+            @result="(t) => { musicCaption = t }"
+          />
+        </div>
         <SavedPromptBar category="music" @pick="(item) => { musicCaption = item.prompt; if (item.lyrics) musicLyrics = item.lyrics }" />
         <textarea
           id="music-caption"
@@ -73,7 +81,15 @@ defineExpose({ reuse })
       </div>
 
       <div class="field">
-        <label for="music-lyrics" class="field-label">Lyrics<span class="aside">Empty for an instrumental</span></label>
+        <div class="field-head">
+          <label for="music-lyrics" class="field-label">Lyrics<span class="aside">Empty for an instrumental</span></label>
+          <VoiceInputButton
+            id="music-lyrics"
+            label="Lyrics"
+            compact
+            @result="(t) => { musicLyrics = t }"
+          />
+        </div>
         <textarea
           id="music-lyrics"
           v-model="musicLyrics"

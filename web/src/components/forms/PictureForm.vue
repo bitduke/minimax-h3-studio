@@ -4,6 +4,7 @@ import { useDraft, useJobSubmission, fileFrom } from '../../composables/useGener
 import { shortModel } from '../../models'
 import RefImages from '../RefImages.vue'
 import SavedPromptBar from '../SavedPromptBar.vue'
+import VoiceInputButton from '../VoiceInputButton.vue'
 import FormFooter from './FormFooter.vue'
 
 const props = defineProps({ picture: Object, aspects: Array, ready: Boolean, imageModel: { type: String, default: 'moss' } })
@@ -76,7 +77,14 @@ defineExpose({ reuse, useAsEdit })
       <p class="help">Describe what to change and what to preserve.<template v-if="refs.length > 1"> Refer to the inputs as {{ imageModel === 'qwen-image-21-turbo' ? '&lt;image1&gt;, &lt;image2&gt;…' : 'image 1, image 2…' }}.</template></p>
     </div>
     <div class="field composer-primary">
-      <label for="pic-prompt" class="field-label">{{ editing ? 'Edit instruction' : 'Prompt' }}</label>
+      <div class="field-head">
+        <label for="pic-prompt" class="field-label">{{ editing ? 'Edit instruction' : 'Prompt' }}</label>
+        <VoiceInputButton
+          :id="`picture-${imageModel}`"
+          :label="editing ? 'Edit instruction' : 'Prompt'"
+          @result="(t) => { picPrompt = t }"
+        />
+      </div>
       <SavedPromptBar category="picture" @pick="(item) => { picPrompt = item.prompt }" />
       <textarea id="pic-prompt" v-model="picPrompt" class="textarea" rows="7" spellcheck="false" data-composer-prompt enterkeyhint="send"
         :placeholder="editing ? 'Give the zebra a red knitted scarf. Preserve its pose, stripes and the white background.' : '3D animated film style, a young zebra foal, full body, side view, plain white background'" />

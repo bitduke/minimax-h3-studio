@@ -373,6 +373,10 @@ class H3Engine:
         self._prepare_task(("audio_cpp", model))
         return audio_cpp.transcribe(self, model=model, **kwargs)
 
+    def dictate(self, *, source_path, language="auto"):
+        self._prepare_task(("audio_cpp", "qwen3_asr"))
+        return audio_cpp.dictate(self, source_path=source_path, language=language)
+
     def run_llm(self, **kwargs):
         self._prepare_task(("llm", self.llm.model if self.llm else None))
         return llm.batch(self, **kwargs)

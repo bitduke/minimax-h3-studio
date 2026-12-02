@@ -1,6 +1,7 @@
 <script setup>
 import { PhTextAlignLeft, PhRows } from '@phosphor-icons/vue'
 import SavedPromptBar from '../SavedPromptBar.vue'
+import VoiceInputButton from '../VoiceInputButton.vue'
 const rawMode = defineModel('rawMode')
 const raw = defineModel('raw')
 const sections = defineModel('sections')
@@ -24,12 +25,18 @@ const PICTURE_HINT = {
 </script>
 <template>
     <div class="field composer-primary">
-      <div class="field-label composer-detail">
-        <span>Prompt</span>
-        <button type="button" class="btn quiet small" @click="emit('toggle-raw')">
+      <div class="field-head" :class="{ 'composer-detail': !rawMode }">
+        <span class="field-label composer-detail">Prompt</span>
+        <button type="button" class="btn quiet small composer-detail" @click="emit('toggle-raw')">
           <component :is="rawMode ? PhRows : PhTextAlignLeft" :size="14" />
           {{ rawMode ? 'Sections' : 'Raw prompt' }}
         </button>
+        <VoiceInputButton
+          v-if="rawMode"
+          id="video-raw"
+          label="Raw prompt"
+          @result="(t) => { raw = t }"
+        />
       </div>
       <SavedPromptBar category="video" @pick="emit('pick-prompt', $event)" />
 
@@ -46,9 +53,17 @@ const PICTURE_HINT = {
       />
       <div v-else class="sections">
         <div v-for="s in SECTIONS" :key="s.key" class="section" :class="{ 'composer-detail': s.key !== 'picture' }">
-          <label :for="`sec-${s.key}`" class="section-label">
-            {{ s.label }}<span class="mono tag">{{ mode === 'r2v' && s.refTag ? s.refTag : s.tag }}</span>
-          </label>
+          <div class="section-head">
+            <label :for="`sec-${s.key}`" class="section-label">
+              {{ s.label }}<span class="mono tag">{{ mode === 'r2v' && s.refTag ? s.refTag : s.tag }}</span>
+            </label>
+            <VoiceInputButton
+              :id="`video-${s.key}`"
+              :label="s.label"
+              :compact="s.key !== 'picture'"
+              @result="(t) => { sections[s.key] = t }"
+            />
+          </div>
           <textarea
             :id="`sec-${s.key}`"
             v-model="sections[s.key]"

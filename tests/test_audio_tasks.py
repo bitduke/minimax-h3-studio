@@ -395,3 +395,139 @@ class RuntimeTests(unittest.TestCase):
         policy.prepare(("image", "moss"))
         audio.unload.assert_called_once()
         audio.stop.assert_not_called()
+
+
+class DictationTests(APIAppTestCase):
+    def _audio_form(self, *, data=None, filename="dictation.wav", language=None):
+        body = FormData()
+        if data is not False:
+            body.add_field(
+                "audio",
+                wav_bytes() if data is None else data,
+                filename=filename,
+                content_type="audio/wav",
+            )
+        if language is not None:
+            body.add_field("language", language)
+        return body
+
+    async def test_dictate_runs_qwen_asr_when_idle_without_creating_jobs(self):
+        import asyncio
+        import threading
+
+        seen = []
+
+        def fake_dictate(*, source_path, language="auto"):
+            seen.append((source_path.is_file(), source_path.suffix, language))
+            return {"text": "一只小红熊猫在雪地里奔跑。", "language": "Chinese", "seconds": 1.0}
+
+        self.worker.engine.dictate = fake_dictate
+
+        async def run_one_queued_task():
+            while self.worker.queue.empty():
+                await asyncio.sleep(0.01)
+            self.worker.queue.get()()
+
+        runner = asyncio.create_task(run_one_queued_task())
+        r = await self.client.post("/api/dictate", data=self._audio_form(language="zh"))
+        await runner
+        self.assertEqual(r.status, 200, await r.text())
+        body = await r.json()
+        self.assertEqual(body["text"], "一只小红熊猫在雪地里奔跑。")
+        self.assertEqual(seen, [(True, ".wav", "zh")])
+        self.assertEqual(self.store.count(), 0)
+        self.assertEqual(list(self.settings.uploads.iterdir()), [])
+        self.assertFalse(self.worker.dictating)
+
+    async def test_dictate_rejects_when_queue_not_idle_or_not_ready(self):
+        # Engine not ready -> 503
+        self.worker.state = "loading"
+        r = await self.client.post("/api/dictate", data=self._audio_form())
+        self.assertEqual(r.status, 503)
+        self.worker.state = "ready"
+
+        # Running job -> 409
+        self.worker.running_id = "job-1"
+        r = await self.client.post("/api/dictate", data=self._audio_form())
+        self.assertEqual(r.status, 409)
+        self.worker.running_id = None
+
+        # Pooled speech job -> 409
+        self.worker.speech_jobs["speech-1"] = False
+        r = await self.client.post("/api/dictate", data=self._audio_form())
+        self.assertEqual(r.status, 409)
+        self.worker.speech_jobs.clear()
+
+        # Dictation already in progress -> 409 (and /api/health reports dictating, /api/unload rejects)
+        self.worker.engine.family = None
+        self.worker.engine.unet = None
+        self.worker.dictating = True
+        health = await (await self.client.get("/api/health")).json()
+        self.assertTrue(health["dictating"])
+        r = await self.client.post("/api/dictate", data=self._audio_form())
+        self.assertEqual(r.status, 409)
+        unload = await self.client.post("/api/unload")
+        self.assertEqual(unload.status, 409)
+        self.worker.dictating = False
+
+        # Queued job in store -> 409
+        self.store.create(mode="t2v", prompt="queued job")
+        r = await self.client.post("/api/dictate", data=self._audio_form())
+        self.assertEqual(r.status, 409)
+
+    async def test_dictate_validates_upload_and_maps_runtime_errors(self):
+        import asyncio
+        from engine_errors import MemoryPressure
+
+        r = await self.client.post("/api/dictate", data=self._audio_form(data=False))
+        self.assertEqual(r.status, 400)
+        r = await self.client.post("/api/dictate", data=self._audio_form(data=b"not audio"))
+        self.assertEqual(r.status, 400)
+        r = await self.client.post("/api/dictate", data=self._audio_form(language="123!"))
+        self.assertEqual(r.status, 400)
+
+        for exc in (RuntimeError("audio.cpp is not configured"), MemoryPressure("OOM")):
+            self.worker.engine.dictate = Mock(side_effect=exc)
+
+            async def drain():
+                while self.worker.queue.empty():
+                    await asyncio.sleep(0.01)
+                self.worker.queue.get()()
+
+            runner = asyncio.create_task(drain())
+            r = await self.client.post("/api/dictate", data=self._audio_form())
+            await runner
+            self.assertEqual(r.status, 503, await r.text())
+            self.assertFalse(self.worker.dictating)
+
+    def test_audio_cpp_dictate_calls_qwen3_asr_without_timestamps(self):
+        from pipelines import audio_cpp
+
+        captured = {}
+
+        def infer(model, path, request, check):
+            captured["model"] = model
+            captured["path"] = path
+            captured["request"] = request
+            captured["wav_exists"] = Path(request["audio"]).is_file()
+            return {"text": "  Hello world.  ", "language": "English"}
+
+        engine = SimpleNamespace(
+            audio_cpp=SimpleNamespace(infer=infer),
+            _check=lambda: None,
+        )
+        with tempfile.TemporaryDirectory() as temp:
+            source = Path(temp) / "voice.wav"
+            source.write_bytes(wav_bytes())
+            result = audio_cpp.dictate(engine, source_path=source, language="auto")
+        self.assertEqual(captured["model"], "qwen3_asr")
+        self.assertEqual(captured["path"], "/v1/audio/transcriptions/details")
+        self.assertTrue(captured["wav_exists"])
+        self.assertFalse(Path(captured["request"]["audio"]).exists())
+        self.assertEqual(
+            captured["request"]["options"],
+            {"return_timestamps": False, "preserve_punctuation": True},
+        )
+        self.assertNotIn("language", captured["request"])
+        self.assertEqual(result["text"], "Hello world.")
+        self.assertEqual(result["models"]["id"], "qwen3_asr")

@@ -4,6 +4,7 @@ import { PhCaretLeft, PhCaretRight, PhFilmSlate, PhSlidersHorizontal } from '@ph
 import { api } from './api'
 import { useJobHistory } from './composables/useJobHistory'
 import { COMPACT_WORKSPACE, trackSubmission } from './composables/useGeneration'
+import { voiceInputActive, voiceInputContext } from './composables/useVoiceInput'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import SavePromptDialog from './components/SavePromptDialog.vue'
 import GenerateForm from './components/GenerateForm.vue'
@@ -30,6 +31,13 @@ const { health, ready, offline, jobs, total, page, pages, pageList,
 const historyKey = computed(() => [history.value.kind, history.value.imageModel, history.value.audioModel].join(':'))
 const pending = ref([])
 const pendingHere = computed(() => compact.value && pending.value.some((item) => item.key === historyKey.value))
+const queueBusy = computed(() =>
+  !!health.value?.running
+  || (health.value?.queued || 0) > 0
+  || pending.value.length > 0
+  || !!jobs.value?.some((j) => j.status === 'queued' || j.status === 'running')
+)
+provide(voiceInputContext, { queueBusy, health, offline, ready, refresh })
 provide(trackSubmission, () => {
   const item = { id: Symbol(), key: historyKey.value }
   pending.value.push(item)
@@ -73,6 +81,7 @@ const status = computed(() => {
   if (h.state === 'loading') return { text: 'Loading models', tone: 'busy' }
   if (h.state === 'error') return { text: 'Models failed to load', tone: 'bad' }
   if (h.running) return { text: h.queued ? `Generating, ${h.queued} queued` : 'Generating', tone: 'busy' }
+  if (h.dictating) return { text: 'Recognizing speech', tone: 'busy' }
   if (!h.unet) return { text: h.loaded_models?.length ? `Idle · ${h.loaded_models.join(', ')}` : 'Idle · models unloaded', tone: 'idle' }
   return { text: h.family === 'ref2va' ? 'Idle · reference model' : 'Idle', tone: 'idle' }
 })
@@ -131,7 +140,7 @@ function submitPrompt(event) {
   if (!compact.value || !event.target.matches('textarea[data-composer-prompt]')) return
   if (event.isComposing || event.keyCode === 229 || event.shiftKey || event.altKey || event.metaKey || event.ctrlKey) return
   event.preventDefault()
-  if (!event.repeat) event.target.form?.requestSubmit()
+  if (!event.repeat && !voiceInputActive.value) event.target.form?.requestSubmit()
 }
 
 let viewportFrame = 0

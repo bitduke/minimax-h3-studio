@@ -1,10 +1,14 @@
 """System endpoints."""
 
+import asyncio
 import logging
+from pathlib import Path
+import tempfile
 from aiohttp import web
+from engine_errors import MemoryPressure, QueueBusy
 from image_models import IMAGE_MODELS, picture_size
 from audio_catalog import SPEECH_MODELS, ASR_MODELS, LANGUAGES, OMNI_INSTRUCTION_GROUPS
-import asyncio
+from job_forms.audio import base_options, media_upload
 from model_catalog import (
     ASPECT_RATIOS,
     DEFAULT_LORAS,
@@ -55,6 +59,7 @@ async def health(request):
                 if getattr(worker.engine, attr, None) is not None
             ],
             "queued": len(request.app["store"].queued_ids()),
+            "dictating": worker.dictating,
             "loaded_at": worker.loaded_at,
             "audio_cpp": worker.engine.audio_cpp.status if getattr(worker.engine, "audio_cpp", None) else None,
             "llm": worker.engine.llm.status if getattr(worker.engine, "llm", None) else None,
@@ -159,11 +164,77 @@ async def presets(request):
 
 async def unload(request):
     """Free the GPU for another program while idle; the next job reloads its models."""
-    store, worker = request.app["store"], request.app["worker"]
+    worker = request.app["worker"]
     if worker.state != "ready":
         return web.json_response({"error": f"the engine is {worker.state}"}, status=503)
-    if worker.running_id or store.queued_ids():
+    if not worker.is_idle():
         return web.json_response({"error": "jobs are running or queued"}, status=409)
-    result = await asyncio.wrap_future(worker.call(worker.engine.unload))
+    try:
+        result = await asyncio.wrap_future(worker.call_if_idle(worker.engine.unload))
+    except QueueBusy as exc:
+        return web.json_response({"error": str(exc)}, status=409)
     log.info("models unloaded %s", result)
+    return web.json_response(result)
+
+
+DICTATE_MAX_SECONDS = 300
+DICTATE_SUFFIXES = {
+    ".wav",
+    ".webm",
+    ".mp4",
+    ".m4a",
+    ".ogg",
+    ".opus",
+    ".mp3",
+    ".flac",
+    ".aac",
+}
+
+
+async def dictate(request):
+    """Direct Qwen3-ASR voice recognition for prompt input; allowed only while the queue is idle."""
+    worker = request.app["worker"]
+    if worker.state != "ready":
+        return web.json_response({"error": f"the engine is {worker.state}"}, status=503)
+    if not worker.is_idle():
+        message = (
+            "voice input is already in progress"
+            if worker.dictating
+            else "voice input is only available when the queue is idle"
+        )
+        return web.json_response({"error": message}, status=409)
+    form = await request.post()
+    upload = form.get("audio") if isinstance(form.get("audio"), web.FileField) else form.get("media")
+    try:
+        language = base_options(form)["language"]
+        media_upload(upload, max_seconds=DICTATE_MAX_SECONDS)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    raw_bytes = upload.file.read()
+    if not raw_bytes:
+        return web.json_response({"error": "the uploaded audio is empty"}, status=400)
+    suffix = Path(upload.filename or "").suffix.lower()
+    if suffix not in DICTATE_SUFFIXES:
+        suffix = ".audio"
+
+    def run():
+        with tempfile.TemporaryDirectory(prefix="dictate-upload-") as temp:
+            source = Path(temp) / f"recording{suffix}"
+            source.write_bytes(raw_bytes)
+            return worker.engine.dictate(source_path=source, language=language)
+
+    try:
+        future = worker.call_if_idle(
+            run,
+            busy_error="voice input is only available when the queue is idle",
+            mark_dictating=True,
+        )
+        result = await asyncio.wrap_future(future)
+    except QueueBusy as exc:
+        return web.json_response({"error": str(exc)}, status=409)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=400)
+    except (MemoryPressure, RuntimeError) as exc:
+        return web.json_response({"error": str(exc)}, status=503)
+    log.info("dictation done %.2fs -> %d chars", result.get("seconds", 0), len(result.get("text", "")))
     return web.json_response(result)

@@ -6,7 +6,7 @@ import queue
 import threading
 import time
 import traceback
-from engine_errors import Canceled
+from engine_errors import Canceled, MemoryPressure, QueueBusy
 from runtime_memory import is_memory_error
 from job_views import job_strength
 from model_catalog import RELAYVSR_MODELS
@@ -25,6 +25,8 @@ class Worker(threading.Thread):
         self.queue = queue.Queue()
         self.running_id = None
         self.speech_jobs = {}  # running pooled speech job id -> cancel requested
+        self.dictating = False
+        self._idle_lock = threading.Lock()
         self.state = "loading"
         self.load_error = None
         self.loaded_at = None
@@ -49,8 +51,71 @@ class Worker(threading.Thread):
                 item()
             else:
                 self._run_one(item)
-                if self.state == "error":
-                    return
+            if self.state == "error":
+                return
+
+    def is_idle(self):
+        return (
+            self.running_id is None
+            and not self.speech_jobs
+            and not self.dictating
+            and not self.store.queued_ids()
+        )
+
+    def call_if_idle(self, fn, *, busy_error="jobs are running or queued", mark_dictating=False):
+        """Schedule fn on the worker thread only while idle; raises QueueBusy otherwise."""
+        with self._idle_lock:
+            if self.dictating:
+                raise QueueBusy("voice input is already in progress")
+            if self.running_id is not None or self.speech_jobs or self.store.queued_ids():
+                raise QueueBusy(busy_error)
+            if mark_dictating:
+                self.dictating = True
+            future = concurrent.futures.Future()
+
+            def task():
+                recover_memory = False
+                try:
+                    result = fn()
+                except Exception as exc:
+                    recover_memory = is_memory_error(exc, getattr(self.engine, "mm", None))
+                    if not recover_memory:
+                        future.set_exception(exc)
+                else:
+                    future.set_result(result)
+                finally:
+                    if hasattr(self.engine, "memory") and not recover_memory:
+                        try:
+                            self.engine.memory.observe()
+                        except Exception:
+                            log.exception("failed to record GPU memory status")
+                    if mark_dictating and not recover_memory:
+                        with self._idle_lock:
+                            self.dictating = False
+                if recover_memory:
+                    try:
+                        if hasattr(self.engine, "memory"):
+                            state = self.engine.memory.recover()
+                            log.warning("idle task memory recovered: %s", state)
+                        future.set_exception(
+                            MemoryPressure(
+                                "GPU memory exhausted. Cached models were released; try again."
+                            )
+                        )
+                    except Exception:
+                        self.state = "error"
+                        self.load_error = (
+                            "GPU memory recovery failed; restart the server before running more jobs."
+                        )
+                        log.exception("GPU recovery failed; stopping inference worker")
+                        future.set_exception(MemoryPressure(self.load_error))
+                    finally:
+                        if mark_dictating:
+                            with self._idle_lock:
+                                self.dictating = False
+
+            self.queue.put(task)
+            return future
 
     def call(self, fn):
         """Run fn on the worker thread after the jobs queued before it; returns a concurrent Future."""

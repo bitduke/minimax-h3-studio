@@ -38,6 +38,7 @@ def make_app(settings=None, engine=None, *, start_worker=True):
     app.router.add_post("/api/jobs/{id}/upscale", jobs.upscale_job)
     app.router.add_post("/api/upscale", jobs.upscale_upload)
     app.router.add_post("/api/unload", system.unload)
+    app.router.add_post("/api/dictate", system.dictate)
     app.router.add_delete("/api/jobs/{id}", jobs.delete_job)
     for name, folder in (
         ("models3d", settings.models3d),
