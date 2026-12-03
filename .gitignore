@@ -13,13 +13,6 @@ __pycache__/
 .idea/
 .vscode/
 
-# bench.sh artifacts
-comfy_launcher/out_*/
-comfy_launcher/*.log
-comfy_launcher/*.vram
-comfy_launcher/gpu.lock
-
-
 # Session handoff notes
 HANDOFF.md
 

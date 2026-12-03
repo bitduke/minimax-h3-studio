@@ -3,7 +3,7 @@
 import time
 from model_catalog import FPS, LORAS, fixed_sampling, frame_count, model_info, unet_file
 from engine_errors import Canceled
-from run_h3 import load_image
+from .media import load_image
 
 
 def generate(

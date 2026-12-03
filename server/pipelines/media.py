@@ -4,6 +4,15 @@ import math
 from model_catalog import FPS, frame_count
 
 
+def load_image(path):
+    import numpy as np
+    import torch
+    from PIL import Image, ImageOps
+
+    img = ImageOps.exif_transpose(Image.open(path)).convert("RGB")
+    return torch.from_numpy(np.asarray(img).astype(np.float32) / 255.0)[None]
+
+
 def _ref_video(path, width, height, frames):
     """(IMAGE, AUDIO or None) for a reference video: its first `frames` frames at 24 fps, scaled down (keeping
     the aspect) to the generation's pixel area, and the same stretch of its soundtrack. The node would put the

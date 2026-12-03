@@ -78,8 +78,8 @@ def common_fields(form):
 
 async def create_job(request):
     store, worker = request.app["store"], request.app["worker"]
-    form = await request.post()
     require_inference_environment(request)
+    form = await request.post()
     try:
         kind, common = common_fields(form)
         options = {}

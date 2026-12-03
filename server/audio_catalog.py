@@ -1,11 +1,6 @@
 """Selected audio.cpp CUDA models and immutable download checksums. Standard library only."""
 
-RUNTIME_VERSION = "v0.9.3"
-RUNTIME_NAME = "audio-v0.9.3-bin-ubuntu-x64-cuda12.8-colab.tar.gz"
-RUNTIME_URL = (
-    "https://github.com/0xShug0/audio.cpp/releases/download/v0.9.3/" + RUNTIME_NAME
-)
-RUNTIME_SHA256 = "5be3e8d515fb244387de87958668ebb729d9442de6a53df12e4c718ea918419d"
+from audio_releases import RUNTIME_NAME, RUNTIME_VERSION
 
 # From the v0.9.3 model_specs packages; embedded GGUF includes tokenizers/codecs.
 AUDIO_WEIGHTS = {
@@ -242,18 +237,17 @@ NATIVE_MODELS = {
     "omnivoice": ("omnivoice", "omnivoice_q8_0", "tts"),
     "qwen3_asr": ("qwen3_asr", "qwen3_asr_1_7b_q8_0", "asr"),
 }
-AUDIO_GROUPS = ("audio", "audio-runtime", *SPEECH_MODELS, *ASR_MODELS)
+AUDIO_GROUPS = ("audio", *SPEECH_MODELS, *ASR_MODELS)
 AUDIO_CHECKSUMS = {
     f["target"].rsplit("/", 1)[-1]: f["sha256"] for f in AUDIO_WEIGHTS.values()
 }
-AUDIO_CHECKSUMS[RUNTIME_NAME] = RUNTIME_SHA256
 AUDIO_CHECKSUMS["silero_vad_16k.safetensors"] = (
     "c59271c284ae9c8335d795d60e0bfdb71aaaceec578d9bd9ffc1b8153c319ea1"
 )
 
 
 def audio_manifest():
-    items = [("audio-runtime", RUNTIME_URL, "", "packages", RUNTIME_NAME, "audio")]
+    items = []
     for f in AUDIO_WEIGHTS.values():
         folder, name = f["target"].rsplit("/", 1)
         group = "qwen3_asr" if f["family"] == "qwen3_forced_aligner" else f["family"]

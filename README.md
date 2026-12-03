@@ -13,161 +13,61 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 - FastVideo's distilled [FastH3](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) 8-step checkpoints as a second model group that runs without a LoRA.
 - Weights stay loaded between jobs; jobs run one at a time from a persistent queue.
 - H3 video output is pixel-identical to the official ComfyUI example workflows with the same settings.
-- Deploy the server and UI over SSH, then download the models you use from the Studio sidebar.
+- Deploy the Docker image locally or over SSH, then download the models you use from the Studio sidebar.
 
 On an RTX 4090 a 5-second clip with sound takes about 30–45 s at 544p and 65–70 s at 768p.
 
 ![MiniMax-H3 Studio: the generation form on the left, matching generation history on the right](doc/screenshots/overview.webp)
 
-## Requirements
+## Docker deployment
 
-**GPU machine** (where generation runs)
+Studio runs in Docker on an x86-64 Linux machine with an NVIDIA GPU. The GPU host needs Docker with Buildx, NVIDIA Container Toolkit, and an NVIDIA driver that supports CUDA 12.8 or newer. The image supplies the CUDA 12.8 runtime, CUDA PyTorch, headless ComfyUI, comfy_kitchen, FFmpeg, audio.cpp, SoulX and AuK. The build downloads runtime software. Checkpoints are mounted separately.
 
-- Linux with an NVIDIA GPU. Developed on an RTX 4090 24 GB with 125 GB RAM; checkpoints are memory-mapped, so plenty of system RAM (64 GB+) and a fast SSD help.
-- A [ComfyUI](https://github.com/comfyanonymous/ComfyUI) checkout at commit `2f894332` or newer (v0.44.0 plus 14 commits, the first with RelayVSR; developed against that commit) and its Python environment (conda or venv). `./deploy.sh install` sets all of this up on a bare machine (see Quick start); this project only imports ComfyUI. After `git pull`, install the versions its `requirements.txt` pins: this commit needs `comfy-aimdo==0.6.0` and `comfy-kitchen==0.2.41`, whose `window_attention` RelayVSR calls (on PyTorch older than cu130, rebuild comfy_kitchen as described below).
-- systemd, and `sudo` without a password prompt for the deploy user (the deploy script installs and restarts a systemd unit over non-interactive SSH).
-- `python3`, `curl` and `rsync`.
-- Optional, about 2× faster: `triton` and `sageattention` in the ComfyUI environment (enabled through `H3_COMFY_ARGS`).
-- Optional, for the larryvrh LoRA: its ComfyUI node, `git clone https://github.com/larryvrh/ComfyUI-MiniMax-H3-Turbo <ComfyUI>/custom_nodes/ComfyUI-MiniMax-H3-Turbo`.
+The image compiles CUDA kernels for RTX 40 series GPUs (compute capability 8.9) by default. Set `--build-arg CUDA_ARCHS` with the target GPU capability without the dot when building for another GPU, such as `86` for RTX 30 series. When using `deploy.sh`, set `H3_CUDA_ARCHS` instead.
 
-**Your machine** (where you deploy from): Node.js 18+, `ssh` with key-based login to the GPU machine, `rsync`, and `scp`.
+### Quick start
 
-### comfy_kitchen on PyTorch older than cu130
+Copy `.env.example` to `.env` and keep machine-specific paths, deployment addresses, and tokens in that ignored file. Set `H3_DEPLOY_HOST` to an SSH target or leave it empty when running the script on the GPU host. Remote deployment requires `rsync` on both machines and SSH key access for a user who can run Docker on the target. Set `H3_DATA_DIR` and `H3_MODELS_DIR` to absolute paths on the GPU host. Create the data directory and the three model directories shown below, or point the individual model settings at their existing locations.
 
-ComfyUI runs the int8 checkpoints' matmuls and the block-sparse attention of FastH3 (VSA) and of the sparse choices (Sol-Attn) through [comfy_kitchen](https://pypi.org/project/comfy-kitchen/), which has `cuda`, `triton` and `eager` (plain PyTorch) backends. Two things keep the fast backends off on a cu128 setup like the reference machine (torch 2.11.0+cu128, driver 570):
+Run `./deploy.sh`. It checks the target's Docker engine, NVIDIA driver, and GPU access from inside a container. For remote deployment it uses `rsync` to send the source needed for the Docker build, excluding `.env`, data, and checkpoints. Docker builds on the GPU host and reuses its dependency layers. The script keeps the running container during the build, replaces it when idle, and restores it if the replacement fails its startup check. Use **Models** in Studio to download checkpoints after deployment.
 
-1. The published comfy_kitchen CUDA wheels need the CUDA 13 runtime and an NVIDIA driver r580 or newer, so their CUDA ops do not load on a cu128 setup with driver 570. Rebuild it from source against the CUDA toolkit that matches your torch (source builds support CUDA 12.8 and newer), for your GPU's architecture, and install that wheel into the ComfyUI environment. This is how the reference machine's comfy_kitchen 0.2.41 was built:
-
-   - Prerequisites: the CUDA toolkit matching torch's CUDA (`python -c "import torch; print(torch.version.cuda)"`; here `/usr/local/cuda-12.8` with `nvcc`), CMake 3.26+ and nanobind 2+ (pip fetches both into the build environment), and your GPU's compute capability without the dot (`nvidia-smi --query-gpu=compute_cap --format=csv`: `8.9` → `89` for RTX 40, `86` for RTX 30, `120` for RTX 50). Building only for your own architecture is much faster than the default list.
-   - Get the source from [Comfy-Org/comfy-kitchen](https://github.com/Comfy-Org/comfy-kitchen) at the tag of the version ComfyUI installed (`pip show comfy-kitchen`). It vendors CUTLASS and flash-attention as git submodules, so clone recursively:
-
-     ```bash
-     git clone --branch v0.2.41 --recurse-submodules https://github.com/Comfy-Org/comfy-kitchen ~/build/comfy-kitchen-0.2.41
-     ```
-
-     Keep a copy of the installed package first so you can roll back: `cp -r <site-packages>/comfy_kitchen ~/build/backup_kitchen_cu13`.
-   - Build a wheel inside the ComfyUI environment (about a few minutes; build dependencies such as cmake, ninja and nanobind are fetched by pip):
-
-     ```bash
-     conda activate comfyui            # or the ComfyUI venv
-     cd ~/build/comfy-kitchen-0.2.41
-     export CUDA_HOME=/usr/local/cuda-12.8 PATH=/usr/local/cuda-12.8/bin:$PATH
-     export COMFY_CUDA_ARCHS=89        # your compute capability; setup.py reads it (its README's
-                                       # equivalent is `python setup.py build_ext --cuda-archs="89" bdist_wheel`)
-     export MAX_JOBS=16 CMAKE_BUILD_PARALLEL_LEVEL=16
-     pip wheel . --no-deps -w ~/build/dist -v 2>&1 | tee ~/build/build.log
-     ```
-
-   - Install it over the published wheel and check that the CUDA backend loads:
-
-     ```bash
-     pip install --force-reinstall --no-deps ~/build/dist/comfy_kitchen-0.2.41-*.whl
-     python -c "import comfy_kitchen as ck; print(ck.list_backends()['cuda']['available'])"   # True
-     ```
-
-   If `available` stays `False`, read `unavailable_reason` in `ck.list_backends()['cuda']`; it is usually a toolkit / driver mismatch or a wrong `COMFY_CUDA_ARCHS`. Updating ComfyUI can pull a newer published comfy_kitchen back in; rebuild the new version the same way.
-2. Even then, stock ComfyUI disables the CUDA backend whenever torch is older than cu130, in `comfy/quant_ops.py`:
-
-   ```python
-   if cuda_version < (13,):
-       ck.registry.disable("cuda")
-       logging.warning("WARNING: You need pytorch with cu130 or higher ...")
-   ```
-
-   Patch it so the backend is only disabled when its ops really fail to load:
-
-   ```diff
-   -        if cuda_version < (13,):
-   +        # Local change: comfy_kitchen is built from source for this CUDA version, so keep its CUDA backend
-   +        # below cu130 as long as its ops load; only disable it when they do not.
-   +        if cuda_version < (13,) and not ck.list_backends().get("cuda", {}).get("available"):
-                ck.registry.disable("cuda")
-   ```
-
-   The same change as a command, safe to run more than once (it backs up the original to `quant_ops.py.orig`):
-
-   ```bash
-   cd /path/to/ComfyUI && python3 - <<'EOF'
-   from pathlib import Path
-   p = Path("comfy/quant_ops.py"); t = p.read_text()
-   old = "        if cuda_version < (13,):\n            ck.registry.disable(\"cuda\")"
-   new = ("        if cuda_version < (13,) and not ck.list_backends().get(\"cuda\", {}).get(\"available\"):\n"
-          "            ck.registry.disable(\"cuda\")")
-   if new in t:
-       print("already patched")
-   elif old in t:
-       Path("comfy/quant_ops.py.orig").write_text(t)
-       p.write_text(t.replace(old, new)); print("patched")
-   else:
-       raise SystemExit("pattern not found: ComfyUI changed this code, apply the idea by hand")
-   EOF
-   ```
-
-Keep `--enable-triton-backend` in `H3_COMFY_ARGS` too. Restart the server afterwards and check its startup log (`journalctl -u h3-server`) for `Found comfy_kitchen backend cuda: {'available': True, 'disabled': False, ...}`. On the 4090 this made every model 17–48% faster (the timings in this README). The patch lives in the ComfyUI checkout, not in this repo: re-apply it after updating ComfyUI (a `git pull` may also conflict with it). If the CUDA backend is unavailable, everything still runs on triton, only slower.
-
-## Quick start
+For a direct Docker run on the GPU host, substitute your paths in this example. The image runs as UID and GID 1000.
 
 ```bash
-git clone https://github.com/<you>/minimax-h3-studio && cd minimax-h3-studio
-cp .env.example .env          # then edit it, see Configuration
-./deploy.sh install           # set up the GPU machine from scratch, deploy and start
+sudo install -d -o 1000 -g 1000 /srv/studio/data \
+  /srv/studio/models/comfyui /srv/studio/models/audio_cpp /srv/studio/models/audio_tools
+
+docker build -t minimax-h3-studio:local .
+docker run -d --name minimax-h3-studio --restart unless-stopped \
+  --network host --device nvidia.com/gpu=all \
+  --mount type=bind,src=/srv/studio/data,dst=/data \
+  --mount type=bind,src=/srv/studio/models/comfyui,dst=/models/comfyui \
+  --mount type=bind,src=/srv/studio/models/audio_cpp,dst=/models/audio_cpp \
+  --mount type=bind,src=/srv/studio/models/audio_tools,dst=/models/audio_tools \
+  minimax-h3-studio:local
 ```
 
-Run `./deploy.sh` to build the UI and start the server. On a fresh host, supply the SSH target and leave `H3_COMFYUI` unset to deploy the lightweight setup server. Open **Environment** to choose an existing ComfyUI checkout and Python executable or let Studio create its own. Then open **Models** to download the models you need.
+Open `http://<gpu-host>:8190`. Use **Environment** to see the container's data, database and model paths, free space and write access. Open **Models** to download the checkpoints you will use.
 
-### Environment
+`nvidia-ctk cdi list` should list `nvidia.com/gpu=all` on CDI-enabled hosts. CDI keeps GPU access across systemd unit reloads. On older Docker setups, select GPUs with `--gpus all` or set `H3_GPU_DEVICE=legacy` for the deploy script. [NVIDIA Container Toolkit documentation](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html)
 
-**Environment** (`/environment`) shows storage locations and free space, host tools and GPU driver, the Python and ComfyUI environment, and optional feature runtimes. When the inference environment is missing, Studio opens this page automatically. Use **Check again** after making changes to the host.
+### Persistent mounts
 
-- **Configuration** saves server-local paths, the PyPI mirror, and HTTPS options into `.studio/settings.json` by default. Saved fields take precedence over the legacy deployment environment. Existing defaults and models are reused. Changing the data directory selects a different history and output location. Configuration changes restart Studio after active jobs and downloads finish.
-- **Install core runtime** creates the selected Python environment and installs ComfyUI, CUDA PyTorch, the Python dependencies, and the enabled acceleration packages. **Extras** includes the H3 Turbo node and an optional `comfy_kitchen` build when the matching CUDA toolkit is available. Install system packages, the NVIDIA driver, or the CUDA toolkit on the host before continuing if they are missing.
-- **Feature runtimes** can install audio.cpp separately from the GGUF models. It displays installed and running states independently. SoulX and AuK can install their individual environments and checkpoints from the same page.
-- Open Studio on loopback on the GPU host to edit the configuration or install packages. For remote access, use HTTPS and obtain the setup key as the Studio service account via `python3 server/environment_config.py --setup-key` from the installation directory. To enable editing when HTTPS is off, use an SSH port forward to the Studio HTTP listener and open it at `http://127.0.0.1`. The setup key and settings stay on the server.
-
-For a local checkout, build the UI with `npm --prefix web ci` and `npm --prefix web run build`, then start the setup server with `scripts/bootstrap.sh`. The bootstrap needs Python with its venv module. No ComfyUI installation is required to open the page.
-
-### Setting up a bare machine
-
-`./deploy.sh install` copies `scripts/install.sh` to the GPU machine, runs it there and then deploys the UI and the server. You can also run `scripts/install.sh` on the GPU machine itself; it reads the same `.env`. It goes through these steps, checks each one first and only does what is missing, so after an interruption (a dropped connection, a failed download, the reboot a new driver needs) you run the same command again:
-
-| Step | Skipped when | Otherwise |
+| Container path | Host setting for `deploy.sh` | What it preserves |
 |---|---|---|
-| `system` | `git`, `curl`, `rsync`, `python3`, `gcc`/`g++`/`make`, `ffmpeg`, `aria2c` exist | `apt-get install` of the missing ones |
-| `driver` | `nvidia-smi` reports driver 570 or newer | `ubuntu-drivers install` (or `H3_NVIDIA_DRIVER`); stops with exit status 3 if a reboot is needed. An older driver is reported, not replaced |
-| `python` | the conda env (or the `H3_PYTHON` venv) exists with Python 3.10+ | installs Miniforge at the root `H3_CONDA_SH` points into and creates the env, or creates the venv |
-| `comfyui` | `H3_COMFYUI` is a checkout at `2f894332` or newer | clones ComfyUI at `H3_COMFYUI_REF`. An older checkout is reported, not updated |
-| `torch` | `torch`, `torchvision` and `torchaudio` import and see the GPU | installs `H3_TORCH_SPEC` from `H3_TORCH_INDEX` |
-| `requirements` | the pinned ComfyUI requirements and `uv` are available | `pip install -r requirements.txt uv` |
-| `accel` | `triton` and `sageattention` are installed (only those `H3_COMFY_ARGS` asks for) | `pip install` |
-| `kitchen` | comfy_kitchen's CUDA backend loads and ComfyUI does not switch it off | on a cu12x torch: installs the matching CUDA toolkit from NVIDIA's apt repository, builds comfy_kitchen from source and patches `comfy/quant_ops.py`, as described [above](#comfy_kitchen-on-pytorch-older-than-cu130) |
-| `nodes` | the larryvrh node is in `custom_nodes` | clones it |
-| `models` (opt-in) | every file `prepare_models.py` lists exists | runs `prepare_models.py`, which resumes partial downloads |
+| `/data` | `H3_DATA_DIR` | Uploads, generated media, thumbnails, local TLS certificates, and `jobs.db` by default. |
+| `/sqlite` | `H3_SQLITE_HOST_DIR` (optional) | A separate `jobs.db` and its SQLite sidecar files. For a manual run, mount the directory and pass `-e H3_SQLITE_DIR=/sqlite`. |
+| `/models/comfyui` | `H3_MODELS_DIR/comfyui` or `H3_COMFY_MODELS_DIR` | Checkpoints used by the headless ComfyUI pipelines. |
+| `/models/audio_cpp` | `H3_MODELS_DIR/audio_cpp` or `H3_AUDIOCPP_MODELS_DIR` | audio.cpp speech and transcription models. |
+| `/models/audio_tools` | `H3_MODELS_DIR/audio_tools` or `H3_AUDIO_TOOLS_MODELS_DIR` | SoulX under `soulx-singer-svc/` and AuK under `auk-flash/`. |
 
-```bash
-./deploy.sh install --check                  # report what is missing, change nothing
-./deploy.sh install --skip kitchen           # leave steps out
-./deploy.sh install --with-models            # prepare the full checkpoint set before deploying
-./deploy.sh install --only torch accel       # run only these steps (no deploy afterwards)
-./deploy.sh install -- --skip ref2va --workers 4 --connections 8   # arguments after -- go to prepare_models.py
-```
+Give UID 1000 write access to the data directory and the SQLite directory if mounted separately. Writable model directories retain completed weights and partial downloads across container replacements. Read-only model mounts support inference with existing weights. Docker stores the runtime image and build cache on the host. The rsync staging directory is temporary.
 
-From mainland China the default sources are slow (measured on a rented 4090 in November 2026: GitHub, conda-forge, download.pytorch.org and NVIDIA's .com host 0.1–0.4 MB/s, huggingface.co unreachable). These settings measured 10–80 MB/s there:
+When migrating an existing Studio instance, stop it and mount its original data directory so the new container can read the same SQLite database and media. To split SQLite onto its own mount, stop Studio and move the database and any SQLite sidecar files together. Use one running Studio container per database.
 
-```bash
-H3_MODEL_SOURCE=modelscope
-HF_ENDPOINT=https://hf-mirror.com
-H3_CONDA_INSTALLER=https://mirrors.tuna.tsinghua.edu.cn/github-release/conda-forge/miniforge/LatestRelease/Miniforge3-Linux-x86_64.sh
-H3_CONDA_CHANNEL=https://mirrors.ustc.edu.cn/anaconda/cloud/conda-forge
-H3_TORCH_INDEX=https://mirrors.nju.edu.cn/pytorch/whl/cu128
-H3_CUDA_REPO=https://developer.download.nvidia.cn/compute/cuda/repos
-PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
-```
+### HTTPS
 
-GitHub clones (ComfyUI, the larryvrh node, comfy_kitchen's source) and the audio.cpp runtime still come from `H3_GITHUB`; the clones are made without history to keep them small.
-
-Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. Skipping the `kitchen` step uses the Triton backend and is 17–48% slower.
-
-Open `http://<gpu-host>:8190`. The first start loads the text encoder and VAEs; the UI shows when the server is ready.
+Set `H3_HTTPS=1` to also serve HTTPS on port 8443. Set `H3_TLS_HOSTS` to the names or addresses used by client browsers. Studio stores the local CA and certificates under `/data/tls`. For remote microphone recording, download the CA from `/ca.crt` and trust it on the device running the browser.
 
 ### Install on iPhone or iPad
 
@@ -177,60 +77,33 @@ The compact workspace keeps the tools on the left and the composer below the res
 
 ## Configuration
 
-Use **Environment** for Studio's saved configuration. The deployment scripts also accept `.env` (git-ignored) for the SSH target, service settings, and installation defaults. Variables already set in your shell take precedence over `.env` for the scripts. Explicit settings saved in Studio take precedence over the corresponding server environment variables.
+The Environment page displays mount configuration. Pass runtime settings to the container with `--env` or use the matching settings in `.env` when running `deploy.sh`. Values already exported in the shell take precedence over `.env`.
 
-| Variable | Required | Default | Meaning |
-|---|---|---|---|
-| `H3_DEPLOY_HOST` | yes | | SSH target of the GPU machine, e.g. `me@gpu-host` |
-| `H3_COMFYUI` | | configured in Environment | Existing ComfyUI checkout or initial default |
-| `H3_CONDA_ENV` | | `comfyui` | Conda env that runs ComfyUI |
-| `H3_CONDA_SH` | | `~/miniconda3/etc/profile.d/conda.sh` | conda init script to source |
-| `H3_PYTHON` | | | Absolute path of a Python interpreter (venv); overrides the conda settings |
-| `H3_DEPLOY_DIR` | | `~/minimax-h3-studio` | Install directory on the GPU machine (code and UI) |
-| `H3_DATA_DIR` | | `$H3_DEPLOY_DIR/data` | Data directory on the GPU machine (`jobs.db` and all generated files); put it on a large disk |
-| `H3_STATE_DIR` | | `$H3_DEPLOY_DIR/.studio` | Optional server-side location for Environment settings and the setup key. Set it in the launcher environment |
-| `H3_SERVICE_USER` | | SSH user | User the service runs as |
-| `H3_SERVICE` | | `h3-server` | systemd unit name |
-| `H3_HOST` / `H3_PORT` | | `0.0.0.0` / `8190` | Address the server listens on |
-| `H3_HTTPS` | | off | Set `1` to also serve HTTPS with a cached 100-year local Root CA (`$H3_DATA_DIR/tls/ca.crt`, downloadable at `/ca.crt`) and an auto-renewed 800-day server cert |
-| `H3_HTTPS_PORT` | | `8443` | HTTPS port used alongside `H3_PORT` when `H3_HTTPS=1` |
-| `H3_TLS_HOSTS` | | auto-detected LAN IPs | Optional comma/space-separated extra IPs or hostnames for the TLS cert SAN |
-| `H3_COMFY_ARGS` | | `--enable-triton-backend --use-sage-attention` | Extra ComfyUI CLI flags; set it empty if triton / sageattention are not installed |
-| `HF_ENDPOINT` | | `https://huggingface.co` | Hugging Face mirror for model downloads |
-| `HF_TOKEN` | | | Token for gated or private repos |
-| `H3_MODEL_SOURCE` | | | `modelscope`: fetch each model from ModelScope's copy of the same repo first, from `HF_ENDPOINT` when it has none |
-| `H3_AUDIOCPP_DIR` | | sibling `audio_cpp/` next to `H3_COMFYUI` | Native runtime, package cache and selected GGUF models |
-| `H3_AUDIOCPP_PORT` | | `8191` | Worker-owned audio.cpp server, bound only to loopback |
-| `H3_AUDIOCPP_THREADS` | | `8` | Native CPU worker threads |
-| `H3_AUDIOCPP_INSTANCES` | | `1` | audio.cpp servers for speech jobs; consecutive queued speech jobs run one per instance (ports `PORT`, `PORT+10`, …). Measured on the 4090: 2 instances ≈ 1.9× clips/min |
-| `H3_AUDIOCPP_TIMEOUT` | | `1800` | Maximum seconds for one native speech/ASR request |
-| `H3_AUDIO_TOOLS_DIR` | | `$H3_DATA/audio_tools` | Standalone SoulX-Singer-SVC and AuK-Flash environments and pinned checkpoints |
-| `H3_API` | | `http://<deploy host>:<port>` | Where `npm run dev` proxies API calls |
-| `H3_COMFYUI_REF` | | `2f894332` | Machine setup: commit, tag or branch a new ComfyUI checkout is made at |
-| `H3_PYTHON_VERSION` | | `3.12` | Machine setup: Python version of a new conda env |
-| `H3_TORCH_SPEC` / `H3_TORCH_INDEX` | | torch 2.11.0, torchvision 0.26.0, torchaudio 2.11.0 / the cu128 index | Machine setup: PyTorch packages and the index they come from |
-| `H3_NVIDIA_DRIVER` | | `ubuntu-drivers install` | Machine setup: apt package of the NVIDIA driver to install when there is none |
-| `H3_GITHUB` | | `https://github.com` | Machine setup: mirror for clones and the conda installer |
-| `H3_CONDA_CHANNEL` | | `conda-forge` | Machine setup: conda-forge or a mirror of it |
-| `H3_CUDA_REPO` | | `https://developer.download.nvidia.com/compute/cuda/repos` | Machine setup: NVIDIA's CUDA apt repository or a mirror |
-| `H3_BUILD_DIR` | | `~/build` | Machine setup: installers and the comfy_kitchen source build |
-| `PIP_INDEX_URL` | | | Machine setup: PyPI mirror (read by pip itself) |
+| Variable | Default | Purpose |
+|---|---|---|
+| `H3_DEPLOY_HOST` | Local GPU host | Optional `user@host` SSH target for `deploy.sh` |
+| `H3_DEPLOY_WORKSPACE` | `~/.cache/minimax-h3-studio/<container name>` on the GPU host | Absolute host path for temporary build contexts and the deployment lock |
+| `H3_DATA_DIR` | Required by `deploy.sh` | Host path bound to `/data` |
+| `H3_MODELS_DIR` | Set a root or the individual paths | Host parent directory for `comfyui`, `audio_cpp`, and `audio_tools` mounts |
+| `H3_COMFY_MODELS_DIR`, `H3_AUDIOCPP_MODELS_DIR`, `H3_AUDIO_TOOLS_MODELS_DIR` | Subdirectories under `H3_MODELS_DIR` | Individual host model directories |
+| `H3_SQLITE_HOST_DIR` | Same mount as Studio data | Optional host database directory for `deploy.sh` |
+| `H3_SQLITE_DIR` | `/data` in the image | Container directory containing `jobs.db` |
+| `H3_CONTAINER_NAME` | `minimax-h3-studio` | Container name used by `deploy.sh` |
+| `H3_IMAGE` | `minimax-h3-studio:local` | Image tag used by `deploy.sh` |
+| `H3_GPU_DEVICE` | `nvidia.com/gpu=all` | Docker CDI device selector. Set `legacy` to use `--gpus all` |
+| `H3_CUDA_ARCHS` | `89` | CUDA architectures passed to the Docker build by `deploy.sh` |
+| `H3_HOST`, `H3_PORT` | `0.0.0.0`, `8190` | Studio's HTTP listener |
+| `H3_HTTPS`, `H3_HTTPS_PORT` | Off, `8443` | Optional HTTPS listener |
+| `H3_TLS_HOSTS` | Local addresses and hostname | Extra DNS names or IP addresses for the TLS certificate |
+| `H3_COMFY_ARGS` | `--enable-triton-backend --use-sage-attention` | ComfyUI arguments |
+| `H3_AUDIOCPP_PORT`, `H3_AUDIOCPP_THREADS`, `H3_AUDIOCPP_TIMEOUT`, `H3_AUDIOCPP_INSTANCES` | `8191`, `8`, `1800` seconds, `1` | Loopback audio.cpp port, request threads, timeout and server slots |
+| `HF_TOKEN` | Empty | Token for official Hugging Face downloads |
 
 ## Models
 
 The standalone **Models** page (`/models`) groups variants of the same model and lists shared files once under **Shared dependencies**. It shows file paths on the GPU host, sizes, and download progress. Choose **Download** to start a background transfer with any required shared files, **Pause** to keep the partial files, or **Resume** / **Retry** to continue. The page fetches remote size metadata if it is not already known. A missing size is shown as a dash.
 
-Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` and `PIP_INDEX_URL` configured at deployment. The batch CLI also accepts `HF_ENDPOINT` and `H3_MODEL_SOURCE`.
-
-For batch preparation, `./deploy.sh models` runs `scripts/prepare_models.py` on the GPU machine. It downloads exactly what the server is configured to use (the list comes from `server/model_catalog.py`, `server/image_models.py` and `server/audio_catalog.py`), skips files that already exist and resumes interrupted downloads. You can also run it directly on the GPU machine; it needs only Python's standard library:
-
-```bash
-python3 scripts/prepare_models.py --comfyui /path/to/ComfyUI
-python3 scripts/prepare_models.py --list                    # show files and sources
-python3 scripts/prepare_models.py --comfyui ... --skip ref2va fasth3
-```
-
-Groups for `--skip` / `--only` include `shared`, `fl2va`, `ref2va`, `larryvrh`, `pika`, `fasth3`, `image`, `klein`, `qwen-image`, `ming-image`, `audio`, `audio-runtime`, `qwen3_tts`, `voxcpm2`, `omnivoice`, `qwen3_asr`, `music`, `relayvsr`, and `pixal3d`. `image` includes all four picture models. Use `klein`, `qwen-image` or `ming-image` to select individual models. Extra arguments to `./deploy.sh models` are passed to the downloader.
+Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` passed to the container for official Hugging Face downloads.
 
 | File | Folder | Source | Size |
 |---|---|---|---|
@@ -268,9 +141,7 @@ Groups for `--skip` / `--only` include `shared`, `fl2va`, `ref2va`, `larryvrh`, 
 
 The Klein and Qwen Turbo additions require approximately **31.1 GiB (33.4 GB)** in total. Table sizes are approximate binary gigabytes. Klein files are stored under `split_files/` in its Hugging Face repository; its VAE is saved as `flux2-vae-klein.safetensors` to preserve any pre-existing `flux2-vae.safetensors`; the downloader maps them into ComfyUI's normal model folders. Only the distilled `flux-2-klein-4b` and standalone Qwen Turbo checkpoint are downloaded; the full-step Base models, extracted Turbo LoRA and optional prompt-enhancement encoders are excluded.
 
-```bash
-HF_ENDPOINT=https://hf-mirror.com ./deploy.sh models --only klein qwen-image --workers 4
-```
+Open **Models** to download FLUX.2 Klein 4B or Qwen Image 2.1 Turbo.
 
 Downloads resume from `.part` files and the six new files are verified against their official SHA256 checksums before being made available. `--workers` controls concurrent downloads (1–8, default 1). For parallel connections within each file, install `aria2c` and add `--connections 8`; the default uses only the Python standard library. Segmented `.part.aria2` downloads must be resumed with `--connections` greater than one. Existing files in these two new groups are also checked against the pinned hashes. Allow at least 35 GiB of additional free space for these two model groups; generated images and other data need their own space.
 
@@ -327,7 +198,7 @@ The lightx2v turbo LoRAs were removed on 2026-10-31.
 
 All Pika choices use lcm over the six fixed sigmas at shift 12/3. Sparse attention saves the most at 768p: its gain grows with the sequence length, and 544p sequences are about half as long. Measured on a 4090 on 2026-10-31.
 
-Dense Pika is slower than FastH3 although it takes fewer steps, because FastH3 uses Video Sparse Attention (VSA). VSA needs the coarse attention branch FastH3 learned in training, so it cannot run on the official bases. The **sparse** choices use the training-free Sol-Attn method of the same ComfyUI node instead. That node is ComfyUI's built-in `BlockSparseAttention` (`comfy_extras/nodes_sparse_attention.py`), not a custom node; the engine switches the model to `comfy kitchen attention` and selects `sol-attn`. Its kernels come from comfy_kitchen (`ck.sol_attn`), so the sparse choices, like VSA, need a comfy_kitchen build whose CUDA ops load on your GPU (see [comfy_kitchen on PyTorch older than cu130](#comfy_kitchen-on-pytorch-older-than-cu130)); otherwise the node reports "no compiled sol_attn kernel for this GPU". Settings: tau 1.3 (about 10% of key blocks computed exactly), with text, reference and audio rows kept exact. The recommended one runs all six steps sparse and halves sampling; the other keeps the first step dense (start 0.2) for about 4 s more. On the two test shots, picture quality, subject identity and motion held up in both; the shots diverge from the dense ones, as any change to attention makes them do. Pika was not trained for sparse attention; the dense choice reproduces Pika's templates.
+Dense Pika is slower than FastH3 although it takes fewer steps, because FastH3 uses Video Sparse Attention (VSA). VSA needs the coarse attention branch FastH3 learned in training, so it cannot run on the official bases. The **sparse** choices use the training-free Sol-Attn method of the same ComfyUI node instead. That node is ComfyUI's built-in `BlockSparseAttention` (`comfy_extras/nodes_sparse_attention.py`), not a custom node; the engine switches the model to `comfy kitchen attention` and selects `sol-attn`. Its kernels come from comfy_kitchen (`ck.sol_attn`), so the sparse choices, like VSA, need a comfy_kitchen build whose CUDA ops load on your GPU (see [Docker build](#docker-deployment)); otherwise the node reports "no compiled sol_attn kernel for this GPU". Settings: tau 1.3 (about 10% of key blocks computed exactly), with text, reference and audio rows kept exact. The recommended one runs all six steps sparse and halves sampling; the other keeps the first step dense (start 0.2) for about 4 s more. On the two test shots, picture quality, subject identity and motion held up in both; the shots diverge from the dense ones, as any change to attention makes them do. Pika was not trained for sparse attention; the dense choice reproduces Pika's templates.
 
 Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base; they smeared fast motion (swinging sleeves, blades) into streaks even at 6–8 steps, so they were removed in favour of OmniRef. Pika's ref2va LoRA, on the same base, kept the fast sword dance that broke them free of streaks. FastH3 needs a comfy_kitchen build whose CUDA kernels match the driver (the cu13 wheel fails on CUDA 12.8 drivers; rebuild it from source with `COMFY_CUDA_ARCHS` set). With torch older than cu130, stock ComfyUI disables comfy_kitchen's CUDA backend in `comfy/quant_ops.py` even when it works; keeping it enabled (only disable it when its ops fail to load) made every model 17–48% faster on the 4090, the timings above. Keep `--enable-triton-backend` as well. Switching between groups swaps the resident base model, which takes about a second plus the first-use load from disk.
 
@@ -345,7 +216,7 @@ Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base;
 
 **Cover song** changes the lead singer's timbre using SoulX-Singer-SVC. Upload a song up to five minutes long and a reference with 2–15 seconds of solo singing. Full-song mode uses Mel-Band RoFormer to extract the lead and mixes the converted vocal into the stereo backing track at the original key and duration. Isolated-vocals mode returns a mono vocal WAV. **Edit audio** uses AuK-Flash for short clips up to 15 seconds. It can replace lyrics in solo singing, change spoken timbre from a description, extract singing, clean up speech, or apply a custom instruction. Both histories can play the original and the result and download WAV files.
 
-On **Models**, download **SoulX-Singer-SVC** or **AuK-Flash** to install its pinned weights and CUDA 12.8 Python environment. `./deploy.sh audio-tools` provides the command-line installation. The GPU host needs Python 3.10–3.12, `uv`, Git, FFmpeg, and access to PyPI, the PyTorch wheel index, GitHub and Hugging Face (or `HF_ENDPOINT`). Use `--only soulx-singer-svc` or `--only auk-flash` to prepare one tool, or `--check` to verify the installation. Run `python3 scripts/prepare_audio_tools.py --root /path/to/audio_tools` to prepare them directly on the GPU host. Each job owns a subprocess and shares the Studio GPU queue. AuK-Flash uses CPU offload and checks for 19 GiB of available GPU memory after offloading existing models.
+Download the **SoulX-Singer-SVC** and **AuK-Flash** weights from **Models**. The image supplies their separate CUDA 12.8 Python environments and FFmpeg. Each job owns a subprocess and shares the Studio GPU queue. AuK-Flash uses CPU offload and checks for 19 GiB of available GPU memory after offloading existing models.
 
 The public API and form fields are described in [Song covers and audio editing](doc/api.md#song-covers-and-audio-editing).
 
@@ -355,7 +226,7 @@ Use **Record voice** under Target voice to record a reference in the browser on 
 
 ### Native speech and transcription (audio.cpp)
 
-Speech/ASR runs in the pinned **audio.cpp v0.9.3 CUDA 12.8 server**, independently of ComfyUI inference nodes. Studio starts its own loopback-only child on demand, with lazy loading, `max_loaded_models: 1`, a 1024 MiB native load headroom guard, and no idle unload timer. Repeated requests reuse the same model/session. The existing ComfyUI environment supplies CUDA/NCCL shared libraries to the child; a CPU fallback is rejected.
+Speech/ASR runs in the pinned **audio.cpp v0.9.3 CUDA 12.8 server**, independently of ComfyUI inference nodes. Studio starts its own loopback-only child on demand, with lazy loading, `max_loaded_models: 1`, a 1024 MiB native load headroom guard, and no idle unload timer. Repeated requests reuse the same model/session. The image's ComfyUI Python environment supplies CUDA and NCCL shared libraries to the child.
 
 Only the requested families are included:
 
@@ -370,19 +241,11 @@ This integration transcribes uploaded recordings, not live microphone streams. U
 
 Exports: TXT and JSON for every transcript; word JSON for aligned Qwen words; SRT and VTT only when the model actually returned timing spans. Qwen subtitle segments are grouped from alignment rather than claimed as native sentence detection.
 
-**Prepare runtime and models:**
+**Prepare audio models**
 
-```bash
-HF_ENDPOINT=https://hf-mirror.com ./deploy.sh models --only audio --workers 4 --connections 8
-# Runtime or individual groups can also be selected:
-./deploy.sh models --only audio-runtime qwen3_tts
-# Native-only preparation does not require a ComfyUI checkout:
-python scripts/prepare_models.py --only audio --audio-cpp /path/to/audio_cpp
-```
+Open **Models** and download the speech or transcription models you use.
 
-The runtime is downloaded from the [v0.9.3 Ubuntu CUDA 12.8 Colab release](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.3/audio-v0.9.3-bin-ubuntu-x64-cuda12.8-colab.tar.gz). The archive and every selected GGUF have pinned SHA256 checksums in `server/audio_catalog.py`. Runtime installation rejects archive links/devices and path traversal and swaps a complete installation into place. If the GPU host cannot reach GitHub, prepare/cache the archive on a connected machine and copy that verified package into `<audio_cpp>/packages/` (and the small VAD asset into its listed model folder if raw GitHub downloads are blocked); preparation rechecks its checksum before installation. On Linux the binary also needs compatible CUDA/NCCL libraries; Studio discovers those from the existing Python environment.
-
-The selected weights total about **15.1 GiB**, plus a 218 MiB runtime archive, installed executable and the 1.2 MB Silero VAD dependency used by Qwen's timestamp-safe chunking. Allow at least 18 GiB. All other audio.cpp model families, fine-tunes and checkpoint precisions are excluded. GGUF tokenizers/codecs are embedded, so there is no extra tokenizer download.
+The Docker build installs the [audio.cpp v0.9.3 CUDA 12.8 release](https://github.com/0xShug0/audio.cpp/releases/download/v0.9.3/audio-v0.9.3-bin-ubuntu-x64-cuda12.8-colab.tar.gz) and verifies it using the SHA256 in `server/audio_releases.py`. The downloadable weights total about **15.1 GiB**, plus the small Silero VAD dependency for Qwen's timestamp-safe chunking. GGUF files include their tokenizers and codecs.
 
 | File (relative to `<audio_cpp>/models/`) | Source | Approx. size |
 |---|---|---|
@@ -421,7 +284,7 @@ The Image navigation category includes **MOSS-Image**, **FLUX.2 Klein 4B**, **Qw
 - **Qwen 2.1 Turbo** follows the [official Turbo generation](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_qwen_image_2_1_turbo_t2i.json) and [editing workflows](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_qwen_image_2_1_turbo_image_edit.json): eight Euler steps, CFG 1 and the exact manual sigma ladder `1, 0.978453, 0.95418, 0.926626, 0.89508, 0.845148, 0.704534, 0.414568, 0`. `TextEncodeQwenImage21` handles text/vision conditioning and reference latents; edits follow the first input's canvas, and the native KV cache stays on auto/default. Optional prompt enhancement is omitted for lower latency.
 - **Ming Image 0.2 Design** uses the [Comfy-Org quantized checkpoints](https://huggingface.co/Comfy-Org/Ming-Image) and the native [generation](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_ming_image_01_design_t2i.json) and [edit](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/image_ming_image_01_design_image_edit.json) sampling settings. It uses 12 steps, CFG 1, the simple scheduler, and Euler for generation or LCM for edits. Studio uses roughly 1 MP canvases and passes the prompt directly to Ming. Edits follow the first input's aspect ratio. PNG output retains alpha. To request transparency, start the prompt with `RGBA, 4-channel, transparent background`. The three model files total about 26 GB.
 
-Install Ming weights with `./deploy.sh models --only ming-image`. ComfyUI at `2f894332` includes the required Ming nodes and model loaders. The layered Design checkpoint is a separate model for layer decomposition.
+Download Ming weights from **Models**. ComfyUI at `2f894332` includes the required Ming nodes and model loaders. The layered Design checkpoint is a separate model for layer decomposition.
 
 On the RTX 4090 with ComfyUI at `2f894332`, a 1024×1024 transparent product image took 7.5 s and a warm single-reference recolor took 8.0 s through the Studio API. Both outputs were RGBA PNGs. Peak GPU memory across the two jobs was about 17.2 GiB in one-second samples.
 
@@ -441,13 +304,11 @@ The headless pipeline uses ComfyUI's native `Pixal3DConditioning` and TRELLIS.2 
 
 Requires a ComfyUI version containing `nodes_trellis2.py`, `nodes_moge.py`, `nodes_bg_removal.py` and the native mesh nodes. Models load lazily and run on the existing FIFO worker. Video models are moved off the GPU before mesh processing; `/api/unload` also drops the Pixal3D models. No additional custom nodes or ONNX background-removal model are needed.
 
-```bash
-HF_ENDPOINT=https://hf-mirror.com ./deploy.sh models --only pixal3d
-```
+Open **Models** and download Pixal3D.
 
 Measured on the RTX 4090 with the zebra picture: 1024 geometry / 2K texture, including the solid remesh, took 20 s including first load (10.5 MB GLB, 99,990 triangles). Geometry inspection after welding UV seams found **zero open boundary edges and zero non-manifold edges**; direct decimation had left 14,891 boundary edges. Consecutive 3D jobs and a following FastH3 video job completed normally. Runtime depends on the object and mesh complexity.
 
-This downloads approximately 9.3 GB: `pixal3d_int8_convrot`, DINOv3, TRELLIS.2 shape/texture VAEs, MoGe and BiRefNet. Every file is listed by `scripts/prepare_models.py --list --only pixal3d`.
+The Pixal3D bundle takes approximately 9.3 GB and includes `pixal3d_int8_convrot`, DINOv3, TRELLIS.2 shape/texture VAEs, MoGe and BiRefNet. The Models page lists the files in the bundle.
 
 API: `POST /api/jobs` with multipart `kind=3d`, required `image`, optional `seed`, `mesh_resolution` (1024/1536), `texture_size` (1024/2048/4096), `remove_background` (true/false, default true), and an optional `prompt` label. Turn background removal off for an already transparent PNG; its alpha channel supplies the mask. Jobs have mode `i23d`, persist options in `mesh_options`, and expose the finished file through `model_3d_url` under `/files/models3d/`. Their result records timings, face/vertex counts and model names.
 
@@ -472,25 +333,18 @@ The left navigation is defined in `web/src/generationModes.js`, grouped by video
 
 - **RelayVSR** (int8) with the settings of the workflow attached to [ComfyUI PR #17511](https://github.com/Comfy-Org/ComfyUI/pull/17511): one euler step on every 15th frame, then its Flash decoder restores all frames from those latents and the source frames. The source goes in at its native size and comes out at **2×** (LightX2V's model, trained for this and recommended for H3 clips), not at a target resolution; the API refuses an output short side above 2176 px, because decoded frames wait in system RAM for the encoder. On the 4090, 15 s clips took 45 s (768p, 2688×1536) and 27 s (544p). The 4× checkpoint was offered before and has been removed (544p 4× took 89 s with 54 GB of system RAM in use at the peak). About half of each run is encoding the large mp4. A 5 s 544p clip takes 9 s at 2×. SeedVR2 and FlashVSR v1.1 were offered before and have been removed: on that clip they took 116 s and 43 s to 1080p.
 
-To add a LoRA, add an entry to `LORAS` in `server/model_catalog.py` (file, source repo, steps, sigma shift, resolutions), run `./deploy.sh models` and `./deploy.sh server`. The sigma shift must match what the LoRA was trained with.
+To add a LoRA, add an entry to `LORAS` in `server/model_catalog.py` (file, source repo, steps, sigma shift, resolutions), rebuild the Docker image, then download the model from **Models**. The sigma shift must match what the LoRA was trained with.
 
-## Deploying and operating
+## Operating Studio
 
 ```bash
-./deploy.sh            # UI + server (restarts the service)
-./deploy.sh web        # UI only; no restart, loaded weights stay warm
-./deploy.sh server     # server only (restarts the service)
-./deploy.sh models     # download checkpoints
-FORCE=1 ./deploy.sh server   # restart even while jobs are running or queued (they are lost)
+./deploy.sh                            # Build and deploy an updated image.
+docker logs -f minimax-h3-studio      # On the GPU host.
+docker stop minimax-h3-studio
+docker start minimax-h3-studio
 ```
 
-On the GPU machine:
-
-- Logs: `journalctl -u h3-server -f`
-- Data: `$H3_DATA_DIR` (default `$H3_DEPLOY_DIR/data/`: `jobs.db`, `videos/`, `pictures/`, `music/`, `thumbs/`, `uploads/`)
-- Stop / start: `sudo systemctl stop h3-server` / `sudo systemctl start h3-server`
-
-Running without the deploy script: build the UI (`cd web && npm install && npm run build`), copy the repo to the GPU machine and, inside the ComfyUI Python environment, run `H3_COMFYUI=/path/to/ComfyUI H3_WEB_DIST=web/dist python server/launch.py`.
+The Docker build caches the CUDA, ComfyUI, audio, and npm dependency layers. Frontend or Python changes rebuild the changed layer and replace the container. Reuse the same bind mounts when replacing it. Back up `jobs.db` with SQLite's backup API while Studio is running, or copy the database and any sidecar files after stopping the container. Back up `/data` to retain uploads, outputs and TLS certificates.
 
 ## HTTP API
 
@@ -521,18 +375,6 @@ Use **Export 1080p** on a finished video or RelayVSR result to encode a separate
 
 Save the shared text-to-video example as `prompt.txt` and submit it with the video API. [H3 text-to-video prompt](doc/h3-video-directing-guide.md#text-to-video-t2v) · [Studio video API](doc/api.md#text-to-video)
 
-## Headless launcher
-
-`comfy_launcher/run_h3.py` generates videos from the command line with the same pipeline, without the server. Run it on the GPU machine inside the ComfyUI environment:
-
-```bash
-python comfy_launcher/run_h3.py --comfyui /path/to/ComfyUI \
-  --prompt-file prompt.txt --lora minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors \
-  --steps 8 --width 960 --height 544 --duration 5 -- --enable-triton-backend --use-sage-attention
-```
-
-It also takes `--first-frame`, `--last-frame`, repeated `--ref-image`, `--jobs-json` for batches and `--lora-loader larryvrh`. For experiments: `--attention-backend` (`pytorch` or comfy_kitchen `kitchen` attention), `--vsa` / `--vsa-start` (Video Sparse Attention for FastH3 checkpoints) and `--save-frames` (also writes the decoded frames losslessly as `.npy`). See `--help`. `comfy_launcher/bench.sh` wraps it with GPU memory logging.
-
 ## Production guides
 
 [doc/narrated-image-workflow.md](doc/narrated-image-workflow.md) covers illustrated channels and series: a topic becomes episode outlines, complete scripts, dense still-image sequences, narration and Ken Burns editing. Artwork uses Studio's own Qwen Image API and speech uses Studio's own TTS API. Lock the visual style across the series and edit from selected character references whenever a defined character appears. This route supports history, children's picture books, science and other topics, independently of H3 audiovisual generation.
@@ -557,4 +399,4 @@ The dev server reads `.env` from the repo root and proxies `/api` and `/files` t
 
 ## License
 
-The code in this repository is released under the Apache License 2.0. ComfyUI (GPL-3.0) is not included; it is installed separately and imported at run time. Model weights are distributed by their authors under their own licenses.
+The code in this repository is released under the Apache License 2.0. ComfyUI (GPL-3.0) is installed during the Docker build and imported at run time. Model weights are distributed by their authors under their own licenses.

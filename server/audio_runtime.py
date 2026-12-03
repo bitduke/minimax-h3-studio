@@ -81,7 +81,7 @@ class AudioCppServer:
         marker = self.root / "runtime" / ".studio-runtime.json"
         if not marker.is_file():
             raise RuntimeError(
-                "audio.cpp runtime is not prepared; run deploy.sh models --only audio"
+                "audio.cpp is missing from the Studio image. Rebuild the container."
             )
         binary = self.root / "runtime" / json.loads(marker.read_text())["binary"]
         if not binary.is_file():
@@ -98,7 +98,7 @@ class AudioCppServer:
         self.configured_ids = {m["id"] for m in config["models"]}
         if model not in self.configured_ids:
             raise RuntimeError(
-                "Selected audio model is not prepared; run deploy.sh models --only audio"
+                "Download the selected audio model from the Models page."
             )
         self.state_dir.mkdir(parents=True, exist_ok=True)
         config_path = self.state_dir / "server.json"
@@ -175,7 +175,7 @@ class AudioCppServer:
         family, weight, task = NATIVE_MODELS[model]
         if not (self.root / "models" / AUDIO_WEIGHTS[weight]["target"]).is_file():
             raise RuntimeError(
-                "Selected audio model is not prepared; run deploy.sh models --only audio"
+                "Download the selected audio model from the Models page."
             )
         self.start(model, check)
         check()

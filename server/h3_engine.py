@@ -5,12 +5,8 @@ model_catalog contains only configuration and standard-library helpers.
 """
 
 import gc
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(ROOT / "comfy_launcher"))
-from run_h3 import bootstrap_comfy, load_larryvrh_nodes
+from comfy_runtime import bootstrap_comfy, load_larryvrh_nodes
 from engine_errors import Canceled
 from runtime_memory import MemoryPolicy
 from audio_runtime import AudioCppPool

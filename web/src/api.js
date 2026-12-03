@@ -17,22 +17,10 @@ async function request(method, url, body, headers) {
   return data
 }
 
-function environmentHeaders(key, json = false) {
-  return {
-    ...(key && { 'X-Studio-Setup-Key': key }),
-    ...(json && { 'Content-Type': 'application/json' }),
-  }
-}
-
 export const api = {
   health: () => request('GET', '/api/health'),
   presets: () => request('GET', '/api/presets'),
-  environment: (key, check = false) => request('GET', check ? '/api/environment?check=1' : '/api/environment',
-    undefined, environmentHeaders(key)),
-  saveEnvironment: (key, settings) => request('POST', '/api/environment/configuration',
-    JSON.stringify(settings), environmentHeaders(key, true)),
-  installEnvironment: (key, target, source) => request('POST', `/api/environment/install/${encodeURIComponent(target)}`,
-    JSON.stringify({ source }), environmentHeaders(key, true)),
+  environment: () => request('GET', '/api/environment'),
   models: (source) => request('GET', `/api/models?source=${encodeURIComponent(source)}&storage=1`),
   model: (id) => request('GET', `/api/models/${encodeURIComponent(id)}`),
   pauseModel: (id, source) => request('POST', `/api/models/${encodeURIComponent(id)}/pause?source=${encodeURIComponent(source)}`),

@@ -1,226 +1,219 @@
 #!/usr/bin/env bash
-# Deploy the MiniMax-H3 Studio server and/or web UI to a GPU machine over SSH.
-#
-#   ./deploy.sh          frontend + server (restarts the service)
-#   ./deploy.sh web      frontend only (no restart; loaded weights stay warm)
-#   ./deploy.sh server   server only (restarts the service)
-#   ./deploy.sh models   download the checkpoints into $H3_COMFYUI/models on the GPU machine
-#                        (extra arguments go to scripts/prepare_models.py, e.g. --skip ref2va)
-#   ./deploy.sh audio-tools  install standalone song cover and AuK runtimes without restarting
-#   ./deploy.sh install  set up a bare GPU machine with scripts/install.sh (NVIDIA driver, conda env,
-#                        ComfyUI and PyTorch; weights are optional), then deploy frontend + server.
-#                        Extra arguments go to install.sh: --check only reports what is missing.
-#
-# Settings come from .env (see .env.example); variables already set in the
-# environment win over .env. A restart is refused while a job is running or
-# queued; FORCE=1 overrides.
+# Sync the build context and deploy Studio in Docker on the GPU host.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-TARGET=${1:-all}
-case "$TARGET" in all|web|server|models|audio-tools|install) ;; *) echo "usage: $0 [all|web|server|models|audio-tools|install]" >&2; exit 2 ;; esac
-[ $# -gt 0 ] && shift
-
-if [ -f .env ]; then
-  # Keep values that were set explicitly for this run.
-  preset=$(env | grep -E '^(H3_|HF_|PIP_)' || true)
-  set -a; . ./.env; set +a
-  while IFS= read -r line; do [ -n "$line" ] && export "$line"; done <<< "$preset"
+if [[ $# != 0 ]]; then
+  echo "Usage: ./deploy.sh (configure the Docker host and mounts in .env)" >&2
+  exit 2
 fi
 
-need() { [ -n "${!1:-}" ] || { echo "!! $1 is not set; copy .env.example to .env and fill it in" >&2; exit 2; }; }
-need H3_DEPLOY_HOST
+if [[ -f .env ]]; then
+  preset=$(env | grep -E '^(H3_|HF_TOKEN=)' || true)
+  set -a
+  . ./.env
+  set +a
+  while IFS= read -r line; do [[ -z "$line" ]] || export "$line"; done <<< "$preset"
+fi
 
-HOST=$H3_DEPLOY_HOST
-PORT=${H3_PORT:-8190}
-SERVICE=${H3_SERVICE:-h3-server}
+runtime_keys=(H3_HOST H3_PORT H3_HTTPS H3_HTTPS_PORT H3_TLS_HOSTS H3_COMFY_ARGS
+  H3_AUDIOCPP_PORT H3_AUDIOCPP_THREADS H3_AUDIOCPP_TIMEOUT H3_AUDIOCPP_INSTANCES HF_TOKEN)
 
-remote() { ssh -o BatchMode=yes "$HOST" "$@"; }
-health() { remote "curl -fsS --max-time 5 http://127.0.0.1:$PORT/api/health" 2>/dev/null || true; }
-
-# Remote defaults depend on the SSH user's home directory.
-REMOTE_HOME=$(remote 'printf %s "$HOME"')
-expand_remote_tilde() {
-  case "$1" in
-    "~") printf '%s' "$REMOTE_HOME" ;;
-    "~/"*) printf '%s/%s' "$REMOTE_HOME" "${1#"~/"}" ;;
-    *) printf '%s' "$1" ;;
-  esac
-}
-REMOTE=$(expand_remote_tilde "${H3_DEPLOY_DIR:-$REMOTE_HOME/minimax-h3-studio}")
-# Jobs database and generated files; may live on another disk than the code.
-DATA=$(expand_remote_tilde "${H3_DATA_DIR:-$REMOTE/data}")
-[ -z "${H3_COMFYUI:-}" ] || H3_COMFYUI=$(expand_remote_tilde "$H3_COMFYUI")
-
-deploy_web() {
-  echo "==> building web"
-  (cd web && { [ -d node_modules ] || npm install --no-audit --no-fund; } && npm run build)
-  echo "==> uploading web/dist"
-  remote "rm -rf '$REMOTE/web_dist.new' && mkdir -p '$REMOTE'"
-  scp -q -r web/dist "$HOST:$REMOTE/web_dist.new"
-  # Swap in one step so the running server never serves a half-copied build.
-  remote "cd '$REMOTE' && rm -rf web_dist.old && { [ ! -d web_dist ] || mv web_dist web_dist.old; } && mv web_dist.new web_dist && rm -rf web_dist.old"
-}
-
-render_unit() {
-  local user=${H3_SERVICE_USER:-$(remote whoami)} service_home=$REMOTE_HOME activate python unit
-  if [ -n "${H3_SERVICE_USER:-}" ]; then
-    service_home=$(remote "getent passwd '$user' | cut -d: -f6")
-    [ -n "$service_home" ] || service_home=$REMOTE_HOME
-  fi
-  # Unset means the default flags; set-but-empty means none.
-  local comfy_args=${H3_COMFY_ARGS-"--enable-triton-backend --use-sage-attention"}
-  if [ -n "${H3_PYTHON:-}" ]; then
-    activate="" python=$(printf %q "$H3_PYTHON")
-  elif [ -n "${H3_COMFYUI:-}" ]; then
-    activate="source $(printf %q "${H3_CONDA_SH:-$service_home/miniconda3/etc/profile.d/conda.sh}") && conda activate $(printf %q "${H3_CONDA_ENV:-comfyui}") && "
-    python=python
-  else
-    activate="" python=$(printf %q "$REMOTE/.studio/bootstrap/bin/python")
-  fi
-  unit=$(<server/h3-server.service.in)
-  unit=${unit//@USER@/$user}
-  unit=${unit//@DIR@/$REMOTE}
-  unit=${unit//@DATA@/$DATA}
-  unit=${unit//@COMFYUI@/${H3_COMFYUI:-}}
-  unit=${unit//@CONFIGURED_PYTHON@/${H3_PYTHON:-}}
-  unit=${unit//@AUDIOCPP_DIR@/${H3_AUDIOCPP_DIR:-}}
-  unit=${unit//@AUDIOCPP_PORT@/${H3_AUDIOCPP_PORT:-8191}}
-  unit=${unit//@AUDIOCPP_THREADS@/${H3_AUDIOCPP_THREADS:-8}}
-  unit=${unit//@AUDIOCPP_INSTANCES@/${H3_AUDIOCPP_INSTANCES:-1}}
-  unit=${unit//@AUDIOCPP_TIMEOUT@/${H3_AUDIOCPP_TIMEOUT:-1800}}
-  unit=${unit//@AUDIO_TOOLS_DIR@/${H3_AUDIO_TOOLS_DIR:-}}
-  unit=${unit//@HOST@/${H3_HOST:-0.0.0.0}}
-  unit=${unit//@PORT@/$PORT}
-  unit=${unit//@HTTPS@/${H3_HTTPS:-}}
-  unit=${unit//@HTTPS_PORT@/${H3_HTTPS_PORT:-8443}}
-  unit=${unit//@TLS_HOSTS@/${H3_TLS_HOSTS:-}}
-  unit=${unit//@COMFY_ARGS@/$comfy_args}
-  unit=${unit//@ACTIVATE@/$activate}
-  unit=${unit//@PYTHON@/$python}
-  printf '%s\n' "$unit"
-}
-
-render_download_environment() {
-  local key value
-  for key in HF_TOKEN PIP_INDEX_URL; do
-    value=${!key:-}
-    [ -n "$value" ] || continue
-    value=${value//\\/\\\\}
-    value=${value//\"/\\\"}
-    printf '%s="%s"\n' "$key" "$value"
-  done
-}
-
-deploy_server() {
-  local status
-  status=$(health)
-  if [ -n "$status" ] && [ "${FORCE:-0}" != 1 ] && echo "$status" | grep -qE '"running": "[0-9a-f]+"|"queued": [1-9]|"dictating": true|"environment_busy": true|"model_download_active": true'; then
-    echo "!! jobs are running or queued: $status" >&2
-    echo "!! a restart would drop them; rerun with FORCE=1 to restart anyway" >&2
-    exit 1
-  fi
-  echo "==> syncing server code to $HOST:$REMOTE"
-  remote "mkdir -p '$REMOTE/server' '$REMOTE/comfy_launcher' '$DATA'"
-  rsync -az --delete --exclude __pycache__ --exclude .DS_Store server/ "$HOST:$REMOTE/server/"
-  rsync -az comfy_launcher/run_h3.py "$HOST:$REMOTE/comfy_launcher/"
-  rsync -az --delete --exclude __pycache__ --exclude .DS_Store scripts/ "$HOST:$REMOTE/scripts/"
-  render_download_environment | remote "umask 077 && cd '$REMOTE' &&
-    tmp=\$(mktemp .model-download.env.XXXXXXXX) &&
-    cat > \"\$tmp\" && mv -f \"\$tmp\" .model-download.env"
-  if [ -z "${H3_COMFYUI:-}" ] && [ -z "${H3_PYTHON:-}" ]; then
-    echo "==> preparing the lightweight Setup environment"
-    remote "bash '$REMOTE/scripts/bootstrap.sh' --prepare-only"
-  fi
-  echo "==> installing systemd unit $SERVICE and restarting"
-  render_unit | remote "sudo tee /etc/systemd/system/$SERVICE.service > /dev/null \
-    && sudo systemctl daemon-reload && sudo systemctl enable --quiet $SERVICE && sudo systemctl restart $SERVICE"
-  echo "==> waiting for the server"
-  for _ in $(seq 1 90); do
-    status=$(health)
-    if echo "$status" | grep -q '"state": "ready"'; then echo "    ready: $status"; return; fi
-    if echo "$status" | grep -q '"setup_required": true'; then echo "    Studio Environment is ready for setup at /environment"; return; fi
-    if echo "$status" | grep -q '"state": "error"'; then echo "!! engine failed to load: $status" >&2; exit 1; fi
-    sleep 2
-  done
-  echo "!! server did not become ready; see: ssh $HOST journalctl -u $SERVICE -n 100" >&2
+fail() {
+  printf '%s\n' "$*" >&2
   exit 1
 }
 
-# The model list and the scripts that read it. A bare machine may not have rsync yet, so this uses scp.
-sync_scripts() {
-  remote "mkdir -p '$REMOTE/server' '$REMOTE/comfy_launcher' '$REMOTE/scripts'"
-  scp -q server/model_catalog.py server/image_models.py server/audio_catalog.py "$HOST:$REMOTE/server/"
-  scp -q scripts/install.sh scripts/prepare_models.py scripts/model_download.py scripts/prepare_audio_runtime.py "$HOST:$REMOTE/scripts/"
+mount_dir() {
+  local source=$1 target=$2
+  [[ "$source" = /* && "$source" != *,* && -d "$source" ]] ||
+    fail "$target needs an existing absolute host directory (without commas): $source"
+  mounts+=(--mount "type=bind,src=$source,dst=$target")
 }
 
-# Settings install.sh and prepare_models.py read, as VAR=value words for the remote command line.
-remote_env() {
-  local name out=""
-  for name in H3_COMFYUI H3_CONDA_ENV H3_CONDA_SH H3_PYTHON H3_PYTHON_VERSION H3_COMFY_ARGS H3_AUDIOCPP_DIR \
-    H3_COMFYUI_REF H3_COMFYUI_REPO H3_GITHUB H3_CONDA_INSTALLER H3_TORCH_INDEX H3_TORCH_SPEC H3_NVIDIA_DRIVER \
-    H3_BUILD_DIR H3_CONDA_CHANNEL H3_CUDA_REPO H3_MODEL_SOURCE HF_ENDPOINT HF_TOKEN PIP_INDEX_URL; do
-    # H3_COMFY_ARGS set but empty means no flags; every other empty value means the default.
-    if [ -n "${!name:-}" ] || { [ "$name" = H3_COMFY_ARGS ] && [ -n "${H3_COMFY_ARGS+set}" ]; }; then
-      out+="$name=$(printf %q "${!name}") "
+configure_target() {
+  name=${H3_CONTAINER_NAME:-minimax-h3-studio}
+  [[ "$name" =~ ^[[:alnum:]][[:alnum:]_.-]*$ ]] || fail "Invalid H3_CONTAINER_NAME: $name"
+  image=${H3_IMAGE:-minimax-h3-studio:local}
+  workspace=${H3_DEPLOY_WORKSPACE:-"$HOME/.cache/minimax-h3-studio/$name"}
+  workspace=${workspace%/}
+  [[ "$workspace" = /* ]] || fail "H3_DEPLOY_WORKSPACE must be an absolute target path."
+
+  mounts=()
+  mount_dir "${H3_DATA_DIR:?Set H3_DATA_DIR to the Docker host data directory}" /data
+  mount_dir "${H3_COMFY_MODELS_DIR:-${H3_MODELS_DIR:?Set H3_MODELS_DIR or all three model paths}/comfyui}" /models/comfyui
+  mount_dir "${H3_AUDIOCPP_MODELS_DIR:-${H3_MODELS_DIR:?Set H3_MODELS_DIR or all three model paths}/audio_cpp}" /models/audio_cpp
+  mount_dir "${H3_AUDIO_TOOLS_MODELS_DIR:-${H3_MODELS_DIR:?Set H3_MODELS_DIR or all three model paths}/audio_tools}" /models/audio_tools
+  environment=()
+  if [[ -n "${H3_SQLITE_HOST_DIR:-}" ]]; then
+    mount_dir "$H3_SQLITE_HOST_DIR" /sqlite
+    environment+=(--env H3_SQLITE_DIR=/sqlite)
+  fi
+  for key in "${runtime_keys[@]}"; do
+    if [[ -n "${!key+x}" ]]; then environment+=(--env "$key"); fi
+  done
+
+  gpu=(--device "${H3_GPU_DEVICE:-nvidia.com/gpu=all}")
+  if [[ "${H3_GPU_DEVICE:-}" == legacy ]]; then gpu=(--gpus all); fi
+}
+
+check_target() {
+  local platform cuda smi
+  command -v docker >/dev/null || fail "Install Docker on the target machine."
+  platform=$(docker info --format '{{.OSType}}/{{.Architecture}}') ||
+    fail "Start Docker and give the deployment user access to the Docker engine."
+  [[ "$platform" == linux/x86_64 || "$platform" == linux/amd64 ]] ||
+    fail "Studio requires an x86-64 Linux Docker engine (found $platform)."
+  docker buildx version >/dev/null || fail "Install the Docker Buildx plugin on the target machine."
+  command -v flock >/dev/null || fail "Install util-linux (flock) on the target machine."
+  command -v nvidia-smi >/dev/null || fail "Install an NVIDIA driver on the target machine."
+  smi=$(LC_ALL=C nvidia-smi) || fail "The NVIDIA driver cannot communicate with the GPU."
+  cuda=$(sed -nE 's/.*CUDA Version: ([0-9]+\.[0-9]+).*/\1/p' <<< "$smi")
+  if [[ ! "$cuda" =~ ^([0-9]+)\.([0-9]+)$ ]] ||
+    (( BASH_REMATCH[1] < 12 || (BASH_REMATCH[1] == 12 && BASH_REMATCH[2] < 8) )); then
+    fail "Studio requires a driver that supports CUDA 12.8 or newer (found ${cuda:-unknown})."
+  fi
+  printf 'Checking Docker GPU access (driver supports CUDA %s)...\n' "$cuda" >&2
+  docker run --rm "${gpu[@]}" ubuntu:24.04 nvidia-smi --query-gpu=name --format=csv,noheader >&2 ||
+    fail "Docker cannot access the GPU. Check NVIDIA Container Toolkit and H3_GPU_DEVICE."
+}
+
+prepare_remote() {
+  configure_target
+  command -v rsync >/dev/null || fail "Install rsync on the target machine."
+  check_target
+  mkdir -p "$workspace"
+  mktemp -d "$workspace/build.XXXXXXXX"
+}
+
+remove_context() {
+  workspace=${H3_DEPLOY_WORKSPACE:-"$HOME/.cache/minimax-h3-studio/${H3_CONTAINER_NAME:-minimax-h3-studio}"}
+  # Delete only the temporary directory allocated by prepare_remote.
+  if [[ "${1%/*}" == "${workspace%/}" && "${1##*/}" == build.???????? ]]; then
+    rm -rf -- "$1"
+  fi
+}
+
+health() {
+  docker exec "$1" python -c '
+import json, os, sqlite3, sys, urllib.request
+from pathlib import Path
+
+port = os.getenv("H3_PORT", "8190")
+with urllib.request.urlopen(f"http://127.0.0.1:{port}/api/health", timeout=4) as response:
+    health = json.load(response)
+if sys.argv[1] == "idle":
+    busy = ("running", "queued", "speech_running", "dictating", "model_download_active")
+    if any(health.get(key) for key in busy):
+        raise SystemExit("Studio has active jobs or model downloads.")
+    if "speech_running" not in health:
+        # Earlier Docker images did not report parallel speech tasks in health.
+        db = Path(os.getenv("H3_SQLITE_DIR") or os.getenv("H3_DATA", "/data")) / "jobs.db"
+        with sqlite3.connect(db.as_uri() + "?mode=ro", uri=True) as conn:
+            if conn.execute("SELECT 1 FROM jobs WHERE status IN (?, ?) LIMIT 1",
+                            ("queued", "running")).fetchone():
+                raise SystemExit("Studio has active jobs.")
+elif health["state"] != "ready":
+    raise SystemExit(1)
+' "$2"
+}
+
+deploy_target() (
+  configure_target
+  if [[ "$1" == . ]]; then check_target; fi
+
+  mkdir -p "$workspace"
+  exec 9>"$workspace/$name.lock"
+  flock 9
+  DOCKER_BUILDKIT=1 docker build --build-arg "CUDA_ARCHS=${H3_CUDA_ARCHS:-89}" -t "$image" "$1"
+
+  candidate="$name.next.$$"
+  previous="$name.previous.$$"
+  created=0
+  old_stopped=0
+  old_renamed=0
+  cleanup() {
+    local status=$?
+    trap - EXIT
+    if (( status != 0 )); then
+      set +e
+      if (( created )); then docker rm -f "$candidate" >/dev/null; fi
+      if (( old_renamed )); then docker rename "$previous" "$name"; fi
+      if (( old_stopped )); then docker start "$name" >/dev/null; fi
     fi
+    exit "$status"
+  }
+  trap cleanup EXIT
+
+  state=$(docker inspect --type container -f '{{.State.Status}}' "$name" 2>/dev/null) || state=
+  if [[ -n "$state" ]]; then
+    target_hostname=$(docker inspect --type container -f '{{.Config.Hostname}}' "$name")
+  else
+    target_hostname=$(hostname)
+  fi
+  docker create --name "$candidate" --hostname "$target_hostname" --network host \
+    --restart unless-stopped "${gpu[@]}" "${mounts[@]}" ${environment[@]+"${environment[@]}"} "$image" >/dev/null
+  created=1
+
+  if [[ -n "$state" ]]; then
+    if [[ "$state" == running ]]; then
+      health "$name" idle
+      docker stop -t 30 "$name" >/dev/null
+      old_stopped=1
+    fi
+    docker rename "$name" "$previous"
+    old_renamed=1
+  fi
+
+  docker start "$candidate" >/dev/null
+  for (( attempt=1; attempt<=30; attempt++ )); do
+    if health "$candidate" ready 2>/dev/null; then break; fi
+    if (( attempt == 30 )); then
+      docker logs --tail 25 "$candidate" >&2
+      fail "The new container did not become ready."
+    fi
+    sleep 2
   done
-  printf %s "$out"
+
+  docker rename "$candidate" "$name"
+  trap - EXIT
+  if (( old_renamed )); then docker rm "$previous" >/dev/null; fi
+  printf 'Studio is ready over HTTP on port %s.\n' "${H3_PORT:-8190}"
+)
+
+remote() {
+  local key
+  {
+    printf 'set -euo pipefail\n'
+    for key in H3_DATA_DIR H3_MODELS_DIR H3_COMFY_MODELS_DIR H3_AUDIOCPP_MODELS_DIR \
+      H3_AUDIO_TOOLS_MODELS_DIR H3_SQLITE_HOST_DIR H3_DEPLOY_WORKSPACE H3_CONTAINER_NAME \
+      H3_IMAGE H3_GPU_DEVICE H3_CUDA_ARCHS "${runtime_keys[@]}"; do
+      if [[ -n "${!key+x}" ]]; then printf 'export %s=%q\n' "$key" "${!key}"; fi
+    done
+    declare -p runtime_keys
+    declare -f fail mount_dir configure_target check_target prepare_remote remove_context health deploy_target
+    printf '%q ' "$@"
+    printf '\n'
+  } | ssh -o BatchMode=yes "$H3_DEPLOY_HOST" bash -s
 }
 
-install_machine() {
-  need H3_COMFYUI
-  echo "==> syncing the install scripts to $HOST:$REMOTE"
-  sync_scripts
-  local args=""
-  [ $# -eq 0 ] || args=$(printf ' %q' "$@")
-  # -t: sudo may ask for a password while system packages and the driver are installed.
-  ssh -t "$HOST" "$(remote_env)bash '$REMOTE/scripts/install.sh'$args"
-}
-
-deploy_models() {
-  need H3_COMFYUI
-  echo "==> syncing the model list to $HOST:$REMOTE"
-  sync_scripts
-  echo "==> downloading into $H3_COMFYUI/models (rerun to resume if interrupted)"
-  local args=""
-  [ $# -eq 0 ] || args=$(printf ' %q' "$@")
-  ssh -t "$HOST" "$(remote_env)python3 '$REMOTE/scripts/prepare_models.py' --comfyui '$H3_COMFYUI'$args"
-}
-
-deploy_audio_tools() {
-  local folder args=""
-  folder=$(expand_remote_tilde "${H3_AUDIO_TOOLS_DIR:-$DATA/audio_tools}")
-  remote "mkdir -p '$REMOTE/server' '$REMOTE/scripts'"
-  scp -q server/audio_tools_catalog.py "$HOST:$REMOTE/server/"
-  scp -q scripts/prepare_audio_tools.py "$HOST:$REMOTE/scripts/"
-  [ $# -eq 0 ] || args=$(printf ' %q' "$@")
-  remote "$(remote_env)python3 '$REMOTE/scripts/prepare_audio_tools.py' --root $(printf %q "$folder")$args"
-}
-
-install_only_mode() {
-  local arg
-  for arg in "$@"; do
-    case "$arg" in
-      --) return 1 ;;
-      --check|--only|-h|--help) return 0 ;;
-    esac
-  done
-  return 1
-}
-
-if [ "$TARGET" = models ]; then deploy_models "$@"; exit; fi
-if [ "$TARGET" = audio-tools ]; then deploy_audio_tools "$@"; exit; fi
-if [ "$TARGET" = install ]; then
-  install_machine "$@"
-  # Help, check or partial runs only report or prepare; a full install goes on to deploy.
-  if install_only_mode "$@"; then exit; fi
+if [[ -z "${H3_DEPLOY_HOST:-}" ]]; then
+  deploy_target .
+else
+  command -v rsync >/dev/null || fail "Install rsync on the machine launching deploy.sh."
+  context=$(remote prepare_remote)
+  trap 'remote remove_context "$context" >/dev/null || true' EXIT
+  printf 'Syncing the Docker build context to the GPU host...\n'
+  rsync -rt -e 'ssh -o BatchMode=yes' \
+    --include='/Dockerfile' --include='/.dockerignore' --include='/LICENSE' \
+    --exclude='.env*' --exclude='.DS_Store' --exclude='.git' --exclude='__pycache__' \
+    --exclude='*.safetensors' --exclude='*.gguf' --exclude='*.ckpt' \
+    --exclude='*.pt' --exclude='*.pth' --exclude='*.onnx' \
+    --include='/server/' --include='/server/**/' --include='/server/**.py' \
+    --include='/scripts/' --include='/scripts/*.py' --include='/scripts/prepare_docker_runtime.sh' \
+    --include='/web/' --include='/web/index.html' --include='/web/vite.config.js' \
+    --include='/web/package.json' --include='/web/package-lock.json' \
+    --include='/web/public/***' --include='/web/src/***' --exclude='*' \
+    ./ "$H3_DEPLOY_HOST:$(printf '%q' "$context/")"
+  remote deploy_target "$context"
 fi
-[ "$TARGET" = server ] || deploy_web
-[ "$TARGET" = web ] || deploy_server
-echo "==> done: http://${HOST#*@}:$PORT"
-case "${H3_HTTPS:-}" in
-  1|[Tt][Rr][Uu][Ee]|[Yy][Ee][Ss]|[Oo][Nn])
-    echo "==> HTTPS: https://${HOST#*@}:${H3_HTTPS_PORT:-8443} (CA cert: http://${HOST#*@}:$PORT/ca.crt)"
-    ;;
-esac

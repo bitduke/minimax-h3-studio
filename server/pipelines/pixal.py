@@ -8,7 +8,7 @@ import time
 
 from engine_errors import Canceled
 from model_catalog import PIXAL_FILES, pixal_model_info
-from run_h3 import load_image
+from .media import load_image
 
 
 def generate_3d(

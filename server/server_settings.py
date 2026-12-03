@@ -3,7 +3,6 @@
 import os
 import re
 import shlex
-from environment_config import read_config
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -48,44 +47,30 @@ class ServerSettings:
     audio_cpp_instances: int = 1
     audio_tools_dir: Path | None = None
     comfy_args: tuple = ("--enable-triton-backend", "--use-sage-attention")
-    python: Path | None = None
-    pip_index: str = ""
+    sqlite_dir: Path | None = None
 
     @classmethod
     def from_env(cls):
-        try:
-            config = read_config()
-        except (OSError, ValueError):
-            config = {}  # The Environment page reports a damaged configuration.
-
-        def value(name, variable, default=None):
-            return config.get(name, os.environ.get(variable) or default)
-
-        def path(name, variable, default=None, *, executable=False):
-            raw = value(name, variable, default)
-            if not raw:
-                return None
-            target = Path(raw).expanduser().absolute()
-            # Resolving a virtualenv's Python symlink would leave that environment.
-            return target if executable else target.resolve()
+        def path(variable, default=None):
+            raw = os.environ.get(variable) or default
+            return Path(raw).expanduser().resolve() if raw else None
 
         return cls(
-            comfyui=path("comfyui", "H3_COMFYUI"),
-            data=path("data", "H3_DATA", ROOT / "data"),
+            comfyui=path("H3_COMFYUI"),
+            data=path("H3_DATA", ROOT / "data"),
             web_dist=Path(os.environ.get("H3_WEB_DIST") or (ROOT / "web_dist" if (ROOT / "web_dist").is_dir() else ROOT / "web/dist")).expanduser().resolve(),
             host=os.environ.get("H3_HOST", "0.0.0.0"),
             port=int(os.environ.get("H3_PORT", "8190")),
-            https_enabled=config.get("https_enabled", _env_flag("H3_HTTPS", False)),
-            https_port=int(value("https_port", "H3_HTTPS_PORT", 8443)),
+            https_enabled=_env_flag("H3_HTTPS"),
+            https_port=int(os.environ.get("H3_HTTPS_PORT", "8443")),
             tls_hosts=tuple(h for h in re.split(r"[\s,]+", os.environ.get("H3_TLS_HOSTS", "").strip()) if h),
-            audio_cpp_dir=path("audio_cpp_dir", "H3_AUDIOCPP_DIR"),
+            audio_cpp_dir=path("H3_AUDIOCPP_DIR"),
             audio_cpp_port=int(os.environ.get('H3_AUDIOCPP_PORT', '8191')),
             audio_cpp_threads=int(os.environ.get('H3_AUDIOCPP_THREADS', '8')),
             audio_cpp_timeout=int(os.environ.get('H3_AUDIOCPP_TIMEOUT', '1800')),
             audio_cpp_instances=int(os.environ.get('H3_AUDIOCPP_INSTANCES', '1')),
-            audio_tools_dir=path("audio_tools_dir", "H3_AUDIO_TOOLS_DIR"),
-            python=path("python", "H3_PYTHON", executable=True),
-            pip_index=value("pip_index", "PIP_INDEX_URL", "") or "",
+            audio_tools_dir=path("H3_AUDIO_TOOLS_DIR"),
+            sqlite_dir=path("H3_SQLITE_DIR"),
             comfy_args=tuple(
                 shlex.split(
                     os.environ.get(
@@ -94,6 +79,10 @@ class ServerSettings:
                 )
             ),
         )
+
+    @property
+    def database(self):
+        return (self.sqlite_dir or self.data) / "jobs.db"
 
     @property
     def videos(self):
@@ -142,6 +131,7 @@ class ServerSettings:
     def prepare_directories(self):
         for path in (
             self.data,
+            self.database.parent,
             self.videos,
             self.pictures,
             self.music,

@@ -105,8 +105,8 @@ async def upscale_job(request):
     """Queue an upscale of a finished video job; the new job keeps the source's prompt for display."""
     store = request.app["store"]
     source = requested_job(request)
-    form = await request.post()
     require_inference_environment(request)
+    form = await request.post()
     if source["status"] != "done" or not source["video"]:
         return bad_request("only finished videos can be upscaled")
     try:
@@ -135,8 +135,8 @@ async def upscale_upload(request):
     """Queue an upscale of an uploaded video (form field `video`) instead of a job of this server, so a client
     can upscale a video this machine never made. The file is kept under uploads as the job's input_media."""
     store, settings = request.app["store"], request.app["settings"]
-    form = await request.post()
     require_inference_environment(request)
+    form = await request.post()
     try:
         video = read_video(form.get("video"), field="video", min_seconds=0.1)
         if video is None:

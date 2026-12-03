@@ -5,6 +5,8 @@ import subprocess
 from functools import lru_cache
 from shutil import which
 
+from audio_releases import AUK, SOULX
+
 COVER_SECONDS = 300
 COVER_VOCAL_GAIN_MIN = -12
 COVER_VOCAL_GAIN_MAX = 12
@@ -36,8 +38,6 @@ EDIT_TASKS = {
     },
 }
 
-SOULX = "soulx-singer-svc"
-AUK = "auk-flash"
 TOOLS = {"cover": SOULX, "audio_edit": AUK}
 FILES = {
     SOULX: (
@@ -140,7 +140,7 @@ def _ffmpeg_works(executable, _modified):
         return False
 
 
-def installed(root, model, *, verifying=False):
+def runtime_installed(root, model, *, verifying=False):
     directory = root / model
     module = "soulxsinger" if model == SOULX else "src/auk"
     packages = ["torch", "torchaudio", "transformers"]
@@ -154,12 +154,15 @@ def installed(root, model, *, verifying=False):
             all((site / package).is_dir() for package in packages)
             for site in (directory / ".venv/lib").glob("python*/site-packages")
         )
-        and all(
-            (directory / folder / name).is_file()
-            for _, _, folder, names in FILES[model]
-            for name in names
-        )
         and ffmpeg_path()
+    )
+
+
+def installed(root, model, *, verifying=False):
+    return runtime_installed(root, model, verifying=verifying) and all(
+        (root / model / folder / name).is_file()
+        for _, _, folder, names in FILES[model]
+        for name in names
     )
 
 

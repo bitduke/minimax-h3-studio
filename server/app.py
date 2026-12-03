@@ -3,11 +3,10 @@
 import asyncio
 from dataclasses import replace
 import logging
-import os
 from pathlib import Path
 import signal
 import sqlite3
-import sys
+from tempfile import TemporaryDirectory
 from aiohttp import web
 from h3_engine import H3Engine
 from h3_jobs import JobStore
@@ -16,28 +15,38 @@ from server_settings import JOB_MODES, ServerSettings
 from job_worker import Worker
 from model_provision import ModelManager
 from http_api import system, jobs, submissions, frontend, video_exports, environment as environment_api
-from environment_config import read_config, state_directory
 from studio_environment import StudioEnvironment
 from tls_certs import build_ssl_context
+
+
+def open_store(settings):
+    settings.prepare_directories()
+    store = JobStore(settings.database)
+    try:
+        store.backfill_lora(LEGACY_PRESETS)
+        store.retire_unsupported(JOB_MODES)
+        store.fail_running("server restarted while the job was running")
+    except sqlite3.Error:
+        store.close()
+        raise
+    return store
 
 
 def make_app(settings=None, engine=None, *, start_worker=True, model_manager=None, manage_environment=False):
     settings = settings or ServerSettings.from_env()
     desired_settings = settings
     data_issue = None
+    recovery = None
     try:
-        settings.prepare_directories()
-        store = JobStore(settings.data / "jobs.db")
+        store = open_store(settings)
     except (OSError, sqlite3.Error) as exc:
         if not manage_environment:
             raise
-        data_issue = f"Studio cannot use the configured data directory. {exc}"
-        settings = replace(settings, data=state_directory() / "recovery")
-        settings.prepare_directories()
-        store = JobStore(settings.data / "jobs.db")
-    store.backfill_lora(LEGACY_PRESETS)
-    store.retire_unsupported(JOB_MODES)
-    store.fail_running("server restarted while the job was running")
+        logging.getLogger("h3").error("Unable to open Studio storage: %s", exc)
+        data_issue = "Studio cannot write its data or SQLite directory. Check the mounts and permissions."
+        recovery = TemporaryDirectory(prefix="studio-recovery-")
+        settings = replace(settings, data=Path(recovery.name), sqlite_dir=None)
+        store = open_store(settings)
     engine = (
         engine
         if engine is not None
@@ -46,25 +55,18 @@ def make_app(settings=None, engine=None, *, start_worker=True, model_manager=Non
     if model_manager is None and (start_worker or manage_environment):
         model_manager = ModelManager(desired_settings)
     worker = Worker(store, engine, settings)
-    app = web.Application(client_max_size=256 * 1024**2, middlewares=[environment_api.setup_gate])
+    app = web.Application(client_max_size=256 * 1024**2)
     if manage_environment:
-        controller = StudioEnvironment(desired_settings, worker, model_manager)
-        try:
-            read_config()
-        except (OSError, ValueError) as exc:
-            data_issue = f"Studio could not read its saved configuration. {exc}"
-        controller.boot_issue = data_issue or controller._bootstrap_issue()
-        if controller.boot_issue:
-            worker.state = "setup"
+        controller = StudioEnvironment(desired_settings, worker, data_issue)
         app["environment"] = controller
         app.router.add_get("/api/environment", environment_api.status)
-        app.router.add_post("/api/environment/configuration", environment_api.save)
-        app.router.add_post("/api/environment/install/{target}", environment_api.install)
 
         async def close_environment(_app):
-            await controller.close()
             if getattr(engine, "audio_cpp", None):
                 engine.audio_cpp.stop()
+            if recovery is not None:
+                store.close()
+                recovery.cleanup()
 
         app.on_cleanup.append(close_environment)
     app["settings"], app["store"], app["worker"] = settings, store, worker
@@ -139,7 +141,7 @@ async def run_server(app, settings):
         if controller is not None:
             controller.start_worker()
 
-        stop = controller.stop if controller is not None else asyncio.Event()
+        stop = asyncio.Event()
         loop = asyncio.get_running_loop()
         for sig in (signal.SIGINT, signal.SIGTERM):
             try:
@@ -155,17 +157,9 @@ if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
-    os.environ["H3_STATE_DIR"] = str(state_directory())
-    bootstrap_python = os.environ.get("H3_BOOTSTRAP_PYTHON", sys.executable)
     settings = ServerSettings.from_env()
-    if settings.pip_index:
-        os.environ["PIP_INDEX_URL"] = settings.pip_index
-    else:
-        os.environ.pop("PIP_INDEX_URL", None)
     app = make_app(settings, manage_environment=True)
     try:
         asyncio.run(run_server(app, app["settings"]))
     except KeyboardInterrupt:
         pass
-    if app["environment"].restarting:
-        os.execv(bootstrap_python, [bootstrap_python, str(Path(__file__).with_name("launch.py").resolve())])

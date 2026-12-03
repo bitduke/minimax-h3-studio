@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""Prepare Studio ComfyUI checkpoints and the native audio.cpp CUDA runtime/models.
+"""Prepare Studio ComfyUI checkpoints and audio.cpp model weights.
 
 The file list comes from server/model_catalog.py (base DiTs, text encoder, VAEs and
 every entry in LORAS, including FastH3 bases, plus the image_models.py catalog,
 MiniMax Music 3, upscalers and Pixal3D), plus audio_catalog.py for native speech/ASR,
 so adding a LoRA there is enough for it to be prepared.
-Standard library only: run it with any Python 3.9+, no ComfyUI env needed.
+Run it in the Studio container to use the configured model mounts.
 
-    python scripts/prepare_models.py --comfyui /path/to/ComfyUI
+    python scripts/prepare_models.py
     python scripts/prepare_models.py --list                 # show what would be fetched
     python scripts/prepare_models.py --skip ref2va fasth3   # leave out groups
 
 Existing files are skipped; interrupted downloads resume from their .part file.
 HF_ENDPOINT selects a mirror (e.g. https://hf-mirror.com), HF_TOKEN is sent if set.
-ComfyUI itself and the larryvrh custom node are not installed by this script.
+The Docker build supplies the software runtimes and nodes.
 """
 
 import argparse
@@ -48,7 +48,6 @@ from model_catalog import (  # noqa: E402
 from image_models import IMAGE_FILES, IMAGE_CHECKSUMS
 from audio_catalog import AUDIO_GROUPS, AUDIO_CHECKSUMS, audio_manifest
 from model_download import fetch_file
-from prepare_audio_runtime import install_runtime, runtime_installed
 
 COMFY_REPO = "Comfy-Org/MiniMax-H3"
 LARRYVRH_NODE = "custom_nodes/ComfyUI-MiniMax-H3-Turbo"
@@ -158,14 +157,12 @@ def manifest():
 
 
 def asset_path(item, models, audio_root):
-    group, _, _, sub, name, family = item
-    base = (audio_root if group == "audio-runtime" else audio_root / "models") if family == "audio" else models
+    _, _, _, sub, name, family = item
+    base = audio_root / "models" if family == "audio" else models
     return base / sub / name
 
 
 def asset_ready(item, models, audio_root):
-    if item[0] == "audio-runtime":
-        return runtime_installed(audio_root)
     path = asset_path(item, models, audio_root)
     try:
         return path.is_file() and path.stat().st_size > 0
@@ -189,11 +186,10 @@ def asset_urls(item, *, hf_endpoint=None):
 
 
 def fetch_asset(item, models, audio_root, *, connections=1, verify_existing=True, on_progress=None, check=None, hf_endpoint=None):
-    group, _, _, _, name, _ = item
-    install = (lambda: install_runtime(audio_root)) if group == "audio-runtime" else None
+    name = item[4]
     fetch_file(
         asset_urls(item, hf_endpoint=hf_endpoint), asset_path(item, models, audio_root), CHECKSUMS.get(name), connections,
-        on_progress=on_progress, check=check, install=install, verify_existing=verify_existing,
+        on_progress=on_progress, check=check, verify_existing=verify_existing,
     )
 
 
@@ -245,7 +241,7 @@ def main():
 
     if args.list:
         for group, repo, path, sub, name, family in items:
-            prefix = ("audio_cpp/" if group == "audio-runtime" else "audio_cpp/models/") if family == "audio" else "models/"
+            prefix = "audio_cpp/models/" if family == "audio" else "models/"
             print(f"{group:12} {prefix}{sub}/{name}  <-  {repo}{'/' + path if path else ''}")
         return
     needs_comfy = any(it[5] != "audio" for it in items)

@@ -4,7 +4,7 @@ import json
 import shutil
 import tarfile
 
-from audio_catalog import RUNTIME_NAME, RUNTIME_SHA256
+from audio_releases import RUNTIME_NAME, RUNTIME_SHA256
 from model_download import verify_checksum
 
 

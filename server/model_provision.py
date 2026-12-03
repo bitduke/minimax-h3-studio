@@ -1,32 +1,28 @@
 """Local model inventory and on-demand downloads, independent of the inference worker."""
 
 import logging
-import os
 import queue
-import signal
 import stat
-import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from audio_catalog import ASR_MODELS, AUDIO_WEIGHTS, NATIVE_MODELS, RUNTIME_NAME, SPEECH_MODELS, native_id
-from audio_tools_catalog import AUK, FILES, SOULX, TOOLS, ffmpeg_path, installed
+from audio_catalog import ASR_MODELS, AUDIO_WEIGHTS, NATIVE_MODELS, SPEECH_MODELS, native_id
+from audio_tools_catalog import AUK, FILES, SOULX, TOOLS, runtime_installed as tool_runtime_installed
 from image_models import IMAGE_MODELS
 from model_catalog import AUDIO_VAE, CLIP, LORAS, RELAYVSR_MODELS, VIDEO_VAE, unet_file
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-from prepare_audio_tools import uv_executable
+from prepare_audio_runtime import runtime_installed as audio_runtime_installed
 from prepare_models import LARRYVRH_NODE, asset_path, asset_ready, asset_urls, fetch_asset, hf_url, manifest
 from model_download import fetch_file, remote_size
 
 ACTIVE = {"queued", "downloading", "pausing"}
 HF_SOURCES = {"hf-mirror": "https://hf-mirror.com", "huggingface": "https://huggingface.co"}
 DEFAULT_HF_SOURCE = "hf-mirror"
-AUDIO_RUNTIME_BUNDLE = "audio-cpp-runtime"
 KNOWN_SIZES = {Path(weight["target"]).name: weight["size"] for weight in AUDIO_WEIGHTS.values()}
 
 
@@ -38,7 +34,7 @@ def model_storage(models):
     paths = {
         Path(file["location"])
         for model in models for file in model["files"]
-        if file["location"] and file["name"] != RUNTIME_NAME
+        if file["location"]
     }
     seen = set()
 
@@ -69,6 +65,7 @@ class Bundle:
     assets: tuple = ()
     tool: str | None = None
     requires_turbo: bool = False
+    requires_audio_runtime: bool = False
 
 
 def bundles():
@@ -99,7 +96,6 @@ def bundles():
     add("minimax-music-3", "MiniMax Music 3", "Audio", [asset[4] for asset in assets if asset[0] == "music"])
     add(SOULX, "SoulX-Singer-SVC", "Audio", tool=SOULX)
     add(AUK, "AuK-Flash", "Audio", tool=AUK)
-    add(AUDIO_RUNTIME_BUNDLE, "audio.cpp runtime", "Runtime", (RUNTIME_NAME,))
     for key, (family, weight, task) in NATIVE_MODELS.items():
         label = (SPEECH_MODELS | ASR_MODELS)[family]["label"]
         if family == "qwen3_tts":
@@ -108,7 +104,7 @@ def bundles():
             [asset[4] for asset in assets if asset[0] == family]
             if task == "asr" else [Path(AUDIO_WEIGHTS[weight]["target"]).name]
         )
-        add(key, label, "Speech and transcription", (RUNTIME_NAME, *names))
+        add(key, label, "Speech and transcription", names, requires_audio_runtime=True)
     return models, video_keys
 
 
@@ -180,7 +176,7 @@ class ModelManager:
             self._queue.put(None)
             for _ in self._metadata_threads:
                 self._metadata.put(None)
-        # File downloads flush their partials and child runtimes stop cooperatively.
+        # File downloads flush their partials and stop cooperatively.
         if self._thread is not None:
             self._thread.join(timeout=4)
 
@@ -200,27 +196,24 @@ class ModelManager:
         return bool(file.path and (asset_ready(file.asset, self.weights, self.audio_root)
                                    if file.asset else file_size(file.path)))
 
-    def _ready(self, bundle, files):
-        return all(self._file_ready(file) for file in files) and (
-            not bundle.tool or installed(self.settings.audio_tools, bundle.tool)
-        )
+    def _ready(self, files):
+        return all(self._file_ready(file) for file in files)
 
-    def _requirements(self, bundle, files, ready):
+    def _requirements(self, bundle, files):
         if any(file.path is None for file in files):
-            return "Configure the ComfyUI checkout on the GPU host."
+            return "The ComfyUI model directory is unavailable in this container."
         if bundle.requires_turbo and not (self.settings.comfyui / LARRYVRH_NODE).is_dir():
-            return "Install the MiniMax H3 Turbo ComfyUI node on the GPU host."
-        if bundle.tool and not ready:
-            if not ffmpeg_path():
-                return "Install a working FFmpeg on the GPU host."
-            if not uv_executable():
-                return "Install uv on the GPU host to prepare the Python environment."
+            return "The H3 Turbo node is missing from the image. Rebuild the container."
+        if bundle.requires_audio_runtime and not audio_runtime_installed(self.audio_root):
+            return "The audio.cpp runtime is missing from the image. Rebuild the container."
+        if bundle.tool and not tool_runtime_installed(self.settings.audio_tools, bundle.tool):
+            return "The audio tool runtime is missing from the image. Rebuild the container."
         return None
 
     def require(self, key):
         bundle = BUNDLES[key]
         files = self._files(bundle)
-        if not self._ready(bundle, files) or self._requirements(bundle, files, True):
+        if not self._ready(files) or self._requirements(bundle, files):
             raise ModelRequired(key)
 
     def _read_sizes(self):
@@ -255,8 +248,8 @@ class ModelManager:
     def view(self, key, *, probe=True, source=DEFAULT_HF_SOURCE):
         bundle = BUNDLES[key]
         files = self._files(bundle, source)
-        ready = self._ready(bundle, files)
-        reason = self._requirements(bundle, files, ready)
+        ready = self._ready(files)
+        reason = self._requirements(bundle, files)
         with self._lock:
             record = self._downloads.get(key, {})
             state, phase, message, download_source = (record.get(field) for field in ("status", "phase", "message", "source"))
@@ -282,7 +275,7 @@ class ModelManager:
         runtime = None
         if bundle.tool:
             runtime = str(self.settings.audio_tools / bundle.tool / ".venv")
-        elif any(file.name == RUNTIME_NAME for file in files):
+        elif bundle.requires_audio_runtime:
             runtime = str(self.audio_root / "runtime")
         return {"id": key, "label": bundle.label, "category": bundle.category, "status": state,
                 "files": rows, "runtime": runtime, "phase": phase if state in ACTIVE else None,
@@ -290,7 +283,7 @@ class ModelManager:
                 "message": reason if state == "unavailable" else message if state == "failed" else None}
 
     def inventory(self, source=DEFAULT_HF_SOURCE, *, include_storage=False):
-        models = [self.view(key, source=source) for key in BUNDLES if key != AUDIO_RUNTIME_BUNDLE]
+        models = [self.view(key, source=source) for key in BUNDLES]
         return {"models": models, "storage": model_storage(models)} if include_storage else models
 
     def has_active_downloads(self):
@@ -336,7 +329,7 @@ class ModelManager:
 
             try:
                 self._download(bundle, record, check)
-                if not self._ready(bundle, self._files(bundle)):
+                if not self._ready(self._files(bundle)):
                     raise RuntimeError("model files were not installed")
             except DownloadPaused:
                 with self._lock:
@@ -375,29 +368,3 @@ class ModelManager:
                 )
             else:
                 fetch_file(file.urls, file.path, on_progress=report, check=check)
-        if bundle.tool and not installed(self.settings.audio_tools, bundle.tool):
-            check()
-            with self._lock:
-                record["phase"] = "Installing Python runtime"
-            self._install_tool(bundle.tool, record["stop"], endpoint)
-
-    def _install_tool(self, tool, stop, endpoint):
-        command = [sys.executable, str(SCRIPTS / "prepare_audio_tools.py"),
-                   "--root", str(self.settings.audio_tools), "--only", tool]
-        env = {**os.environ, "HF_ENDPOINT": endpoint}
-        if endpoint == HF_SOURCES["hf-mirror"]:
-            env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
-            env.pop("HF_TOKEN", None)
-        with subprocess.Popen(command, start_new_session=True, env=env) as process:
-            while (code := process.poll()) is None:
-                if stop.wait(0.25):
-                    try:
-                        os.killpg(process.pid, signal.SIGTERM)
-                        process.wait(timeout=2)
-                    except ProcessLookupError:
-                        pass
-                    except subprocess.TimeoutExpired:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    raise DownloadPaused()
-            if code:
-                raise subprocess.CalledProcessError(code, command)

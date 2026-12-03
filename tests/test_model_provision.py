@@ -16,6 +16,7 @@ from aiohttp.test_utils import TestClient, TestServer
 from PIL import Image
 
 from api_support import APIAppTestCase, server
+from audio_catalog import RUNTIME_NAME
 from model_provision import BUNDLES, ModelManager, VIDEO_KEYS, job_bundle
 from prepare_models import asset_urls
 from server_settings import ServerSettings
@@ -105,8 +106,7 @@ class ModelProvisionTest(APIAppTestCase):
             with patch("model_provision.asset_urls", asset_urls):
                 response = await self.client.get(f"/api/models/qwen3_tts_design{query}")
             self.assertEqual(response.status, 200)
-            runtime, weights = (await response.json())["files"]
-            self.assertTrue(runtime["download_url"].startswith("https://github.com/"))
+            weights, = (await response.json())["files"]
             self.assertTrue(weights["download_url"].startswith(f"https://{host}/"))
             self.assertIn("/resolve/main/", weights["download_url"])
 
@@ -118,8 +118,8 @@ class ModelProvisionTest(APIAppTestCase):
         shared = self.put("video-fasth3-v2")
         alias = self.put("moss", leave_first_missing=True)
         alias.hardlink_to(shared)
-        runtime, model = self.manager.view("qwen3_tts_design", probe=False)["files"]
-        archive = Path(runtime["location"])
+        model, = self.manager.view("qwen3_tts_design", probe=False)["files"]
+        archive = self.manager.audio_root / "packages" / RUNTIME_NAME
         archive.parent.mkdir(parents=True)
         archive.write_bytes(b"runtime package")
         partial = Path(model["location"] + ".part")
@@ -217,5 +217,6 @@ def test_selected_variants_use_only_their_own_dependencies():
     assert len(fast & turbo) == 3
     clone = job_bundle({"mode": "tts", "audio_model": "qwen3_tts", "audio_options": {"speech_mode": "clone"}})
     assert clone == "qwen3_tts_clone"
-    assert len(BUNDLES[clone].assets) == 2
-    assert "base" in BUNDLES[clone].assets[1][4]
+    assert BUNDLES[clone].requires_audio_runtime
+    assert len(BUNDLES[clone].assets) == 1
+    assert "base" in BUNDLES[clone].assets[0][4]

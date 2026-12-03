@@ -1,7 +1,6 @@
 """System endpoints."""
 
 import asyncio
-from contextlib import nullcontext
 import logging
 from pathlib import Path
 import tempfile
@@ -35,8 +34,8 @@ from model_catalog import (
     pixal_model_info,
     upscale_model_info,
 )
-from model_provision import ACTIVE, AUDIO_RUNTIME_BUNDLE, BUNDLES, DEFAULT_HF_SOURCE, HF_SOURCES, ModelRequired
-from .environment import require_inference_environment, setup_required
+from model_provision import ACTIVE, BUNDLES, DEFAULT_HF_SOURCE, HF_SOURCES, ModelRequired
+from .environment import require_inference_environment
 from .common import check_models, model_required
 from server_settings import DURATION_RANGE
 
@@ -53,6 +52,7 @@ async def health(request):
             "setup_required": bool(environment and environment.setup_required),
             "load_error": worker.load_error,
             "running": worker.running_id,
+            "speech_running": len(worker.speech_jobs),
             "family": worker.engine.family,
             "unet": worker.engine.unet,
             "loaded_models": [
@@ -69,7 +69,7 @@ async def health(request):
             "dictating": worker.dictating,
             "model_downloads": request.app["models"] is not None,
             "model_download_active": bool(request.app["models"] and request.app["models"].has_active_downloads()),
-            "environment_busy": bool(environment and (environment.busy_installing or environment.restarting)),
+            "environment_busy": False,
             "loaded_at": worker.loaded_at,
             "audio_cpp": worker.engine.audio_cpp.status if getattr(worker.engine, "audio_cpp", None) else None,
             "memory": dict(worker.engine.memory.status) if hasattr(worker.engine, "memory") else None,
@@ -197,7 +197,7 @@ def model_source(request):
 def model_target(request):
     manager = request.app["models"]
     key = request.match_info["id"]
-    if manager is None or key not in BUNDLES or key == AUDIO_RUNTIME_BUNDLE:
+    if manager is None or key not in BUNDLES:
         raise web.HTTPNotFound()
     return manager, key
 
@@ -216,14 +216,10 @@ async def pause_model(request):
 async def prepare_model(request):
     manager, key = model_target(request)
     source = model_source(request)
-    controller = request.app.get("environment")
-    async with controller.guard if controller else nullcontext():
-        if controller and (controller.restarting or controller.busy_installing):
-            raise setup_required()
-        try:
-            await asyncio.to_thread(manager.prepare, key, source)
-        except ValueError as exc:
-            return web.json_response({"error": str(exc)}, status=409)
+    try:
+        await asyncio.to_thread(manager.prepare, key, source)
+    except ValueError as exc:
+        return web.json_response({"error": str(exc)}, status=409)
     info = await asyncio.to_thread(manager.view, key, probe=False, source=source)
     return web.json_response(info, status=202 if info["status"] in ACTIVE else 200)
 

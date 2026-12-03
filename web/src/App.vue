@@ -108,7 +108,7 @@ const status = computed(() => {
   if (offline.value) return { text: 'Server unreachable', tone: 'bad' }
   const h = health.value
   if (!h) return { text: 'Connecting', tone: '' }
-  if (h.setup_required) return { text: 'Setup required', tone: 'busy' }
+  if (h.setup_required) return { text: 'Environment issue', tone: 'bad' }
   if (h.state === 'loading') return { text: 'Starting engine', tone: 'busy' }
   if (h.state === 'error') return { text: 'Models failed to load', tone: 'bad' }
   if (h.running) return { text: h.queued ? `Generating, ${h.queued} queued` : 'Generating', tone: 'busy' }
@@ -289,7 +289,7 @@ onUnmounted(() => {
   <main class="layout" :class="{ 'models-layout': utilityPage }">
     <ModeNav v-model="mode" :models="modelsPage" :environment="environmentPage" :setup-required="health?.setup_required" @navigate="navigate" />
     <ModelInventory v-if="modelsPage" class="inventory" :selected="selectedModel" />
-    <EnvironmentPage v-if="environmentPage" class="inventory" @ready="refresh" @navigate="navigate" />
+    <EnvironmentPage v-if="environmentPage" class="inventory" @navigate="navigate" />
     <aside v-show="!utilityPage" class="composer">
       <div class="composer-tools">
         <span class="composer-tool-name">{{ toolLabel }}</span>

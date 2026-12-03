@@ -11,7 +11,7 @@ from shutil import which
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "server"))
-from audio_tools_catalog import AUK, FILES, SOULX, ffmpeg_path, installed
+from audio_releases import AUK, SOULX
 
 SOURCES = {
     SOULX: ("Soul-AILab/SoulX-Singer", "81aeb3ae772c70093c3de74dc23c92d983801ae4"),
@@ -34,12 +34,15 @@ SOULX_DEPS = (
     "matplotlib==3.10.8",
     "wandb==0.24.2",
 )
-SMOKE_IMPORTS = {
+RUNTIME_IMPORTS = {
     SOULX: "from cli.inference_svc import build_model; from preprocess.tools.f0_extraction import F0Extractor; "
-    "from preprocess.tools.vocal_separation.model import VocalSeparator; "
-    "from transformers import WhisperFeatureExtractor; WhisperFeatureExtractor.from_pretrained('openai/whisper-base')",
+    "from preprocess.tools.vocal_separation.model import VocalSeparator",
     AUK: "from auk.infer.infer_auk import AukInfer, save_audio; "
-    "from transformers import Qwen2_5OmniProcessor; Qwen2_5OmniProcessor.from_pretrained('./qwen')",
+    "from transformers import Qwen2_5OmniProcessor",
+}
+MODEL_IMPORTS = {
+    SOULX: "from transformers import WhisperFeatureExtractor; WhisperFeatureExtractor.from_pretrained('openai/whisper-base')",
+    AUK: "Qwen2_5OmniProcessor.from_pretrained('./qwen')",
 }
 
 
@@ -54,7 +57,7 @@ def uv_executable():
     return None
 
 
-def prepare(root, model, uv):
+def prepare(root, model, uv, *, runtime_only=False):
     directory = root / model
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / ".prepare.lock").open("ab") as lock:
@@ -62,7 +65,12 @@ def prepare(root, model, uv):
         pending = directory / ".runtime-pending"
         pending.touch()
         prepare_environment(root, model, uv, directory)
-        verify(root, model, preparing=True)
+        if runtime_only:
+            smoke_test(directory, RUNTIME_IMPORTS[model])
+            print(f"Runtime ready: {model} ({directory})", flush=True)
+        else:
+            download_weights(directory, model)
+            verify(root, model, preparing=True)
         pending.unlink()
 
 
@@ -116,6 +124,11 @@ def prepare_environment(root, model, uv, directory):
         )
     run(uv, "pip", "check", "--python", str(python), env=env)
 
+
+def download_weights(directory, model):
+    from audio_tools_catalog import FILES
+
+    python = directory / ".venv/bin/python"
     for repo, revision, folder, names in FILES[model]:
         names = [name for name in names if not (directory / folder / name).is_file()]
         if not names:
@@ -133,16 +146,11 @@ def prepare_environment(root, model, uv, directory):
         )
 
 
-def verify(root, model, *, preparing=False):
-    if not installed(root, model, verifying=preparing):
-        raise SystemExit(
-            f"Missing {model} source, environment, weights, or ffmpeg under {root}"
-        )
-    directory = root / model
+def smoke_test(directory, code):
     run(
         str(directory / ".venv/bin/python"),
         "-c",
-        SMOKE_IMPORTS[model],
+        code,
         cwd=directory,
         env={
             **os.environ,
@@ -151,6 +159,17 @@ def verify(root, model, *, preparing=False):
             "PYTHONNOUSERSITE": "1",
         },
     )
+
+
+def verify(root, model, *, preparing=False):
+    from audio_tools_catalog import installed
+
+    if not installed(root, model, verifying=preparing):
+        raise SystemExit(
+            f"Missing {model} source, environment, weights, or ffmpeg under {root}"
+        )
+    directory = root / model
+    smoke_test(directory, f"{RUNTIME_IMPORTS[model]}; {MODEL_IMPORTS[model]}")
     print(f"Ready: {model} ({directory})", flush=True)
 
 
@@ -163,10 +182,16 @@ def main():
         help="Defaults to H3_AUDIO_TOOLS_DIR or H3_DATA/audio_tools",
     )
     parser.add_argument("--only", choices=SOURCES, nargs="+", metavar="MODEL")
-    parser.add_argument(
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument(
         "--check",
         action="store_true",
         help="Check files and imports without installing",
+    )
+    action.add_argument(
+        "--runtime-only",
+        action="store_true",
+        help="Install only source and Python dependencies, without model downloads",
     )
     args = parser.parse_args()
     root = (
@@ -183,15 +208,20 @@ def main():
     uv = uv_executable()
     if not args.check and not ((3, 10) <= sys.version_info[:2] <= (3, 12)):
         parser.error("run preparation with Python 3.10, 3.11, or 3.12")
-    if not args.check and (
-        not uv or not which("git") or not ffmpeg_path()
-    ):
-        parser.error("install uv, git and ffmpeg before preparing audio tools")
+    if not args.check:
+        if args.runtime_only:
+            ffmpeg = which("ffmpeg")
+        else:
+            from audio_tools_catalog import ffmpeg_path
+
+            ffmpeg = ffmpeg_path()
+        if not uv or not which("git") or not ffmpeg:
+            parser.error("install uv, git and ffmpeg before preparing audio tools")
     for model in args.only or SOURCES:
         if args.check:
             verify(root, model)
         else:
-            prepare(root, model, str(uv))
+            prepare(root, model, str(uv), runtime_only=args.runtime_only)
 
 
 if __name__ == "__main__":

@@ -45,6 +45,10 @@ class JobStore:
                     self._db.execute(f"ALTER TABLE jobs ADD COLUMN {column} {kind}")
             self._db.commit()
 
+    def close(self):
+        with self._lock:
+            self._db.close()
+
     def create(self, **fields):
         job = {c: None for c in COLUMNS}
         job.update(self._encode(fields), id=uuid.uuid4().hex[:12], status="queued", progress=0.0,
