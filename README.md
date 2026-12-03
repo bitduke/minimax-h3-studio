@@ -191,6 +191,7 @@ Everything machine-specific lives in `.env` (git-ignored; never commit it). `.en
 | `H3_AUDIOCPP_THREADS` | | `8` | Native CPU worker threads |
 | `H3_AUDIOCPP_INSTANCES` | | `1` | audio.cpp servers for speech jobs; consecutive queued speech jobs run one per instance (ports `PORT`, `PORT+10`, …). Measured on the 4090: 2 instances ≈ 1.9× clips/min |
 | `H3_AUDIOCPP_TIMEOUT` | | `1800` | Maximum seconds for one native speech/ASR request |
+| `H3_AUDIO_TOOLS_DIR` | | `$H3_DATA/audio_tools` | Standalone SoulX-Singer-SVC and AuK-Flash environments and pinned checkpoints |
 | `H3_STRATA_DIR` | | | Strata checkout (`.venv/`, `serve/server.py`) for `kind=llm` batches; empty disables LLM jobs |
 | `H3_STRATA_CONFIG` | | | Strata engine config JSON (model, context, MTP) |
 | `H3_STRATA_PORT` | | `8192` | Worker-owned Strata server, bound only to loopback |
@@ -328,6 +329,18 @@ Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base;
 **Music** uses MiniMax Music 3 (int8 DiT and text encoder) with the settings of the ComfyUI template: the text encoder writes the acoustic tokens from the caption and lyrics (cfg 1.7, top-k 50), then 30 euler steps at cfg 1.7 and a tiled VAE decode; the result is saved as mp3 (V0). Write the caption in three parts (Global Metadata: genre, BPM, key, mood; Vocal Details; Arrangement); lyrics take section tags such as `[Verse]`, `[Chorus]`, `[Instrumental]`, and an empty lyrics field gives an instrumental. The length is a maximum from 10 s to 5 min; the model may end the song earlier. A 60 s song takes about 100 s on a 4090 (about 70 s writing the acoustic tokens, 28 s sampling); time grows with the actual length, roughly 1.3 s per second of music plus 20 s. The first music job also loads the models; they stay resident next to the video and picture models. The form estimates how long the lyrics need and warns, with a one-click fix, when the maximum length would cut the song off.
 
 ![Music mode with lyrics and the length warning](doc/screenshots/music.webp)
+
+### Song covers and audio editing
+
+**Cover song** changes the lead singer's timbre using SoulX-Singer-SVC. Upload a song up to five minutes long and a reference with 2–15 seconds of solo singing. Full-song mode uses Mel-Band RoFormer to extract the lead and mixes the converted vocal into the stereo backing track at the original key and duration. Isolated-vocals mode returns a mono vocal WAV. **Edit audio** uses AuK-Flash for short clips up to 15 seconds. It can replace lyrics in solo singing, change spoken timbre from a description, extract singing, clean up speech, or apply a custom instruction. Both histories can play the original and the result and download WAV files.
+
+Run `./deploy.sh audio-tools` to install the two optional CUDA 12.8 Python environments and pinned weights. The GPU host needs Python 3.10–3.12, `uv`, Git, FFmpeg, and access to PyPI, the PyTorch wheel index, GitHub and Hugging Face (or `HF_ENDPOINT`). Use `--only soulx-singer-svc` or `--only auk-flash` to prepare one tool, or `--check` to verify the installation. Run `python3 scripts/prepare_audio_tools.py --root /path/to/audio_tools` to prepare them directly on the GPU host. The forms enable submission after the corresponding runtime is present. Each job owns a subprocess and shares the Studio GPU queue. AuK-Flash uses CPU offload and checks for 19 GiB of available GPU memory after offloading existing models.
+
+The public API and form fields are described in [Song covers and audio editing](doc/api.md#song-covers-and-audio-editing).
+
+Use **Vocal gain** in Full song mode to balance the converted lead against the backing track. New jobs start at +3 dB. The mixer applies the gain to the converted vocal before adding the backing track.
+
+Use **Record voice** under Target voice to record a reference in the browser on trusted HTTPS or a loopback origin. Read the sample text or sing a short phrase. The form previews the recording and sends it with the cover job.
 
 ### Native speech and transcription (audio.cpp)
 
@@ -492,7 +505,7 @@ See **[the complete API guide](doc/api.md)** for every model's parameters and cu
 | DELETE | `/api/jobs/{id}` | delete a finished job and its files |
 | POST | `/api/unload` | free the GPU for another program while nothing is running or queued (409 otherwise); returns `vram_free_mb` / `vram_total_mb`, and the next job reloads its models |
 
-`POST /api/jobs` fields: `prompt`, `resolution` (`544p` / `768p`), `lora` (optional; a LoRA, FastH3 or Pika model id, defaults to the recommended LoRA), `lora_strength` (optional, 0–2, default 1; ignored for FastH3), `sampler` (optional, `euler` / `res_multistep` / `er_sde`; defaults to the model choice's own sampler, ignored for larryvrh, FastH3 and Pika), `steps` (optional, 1–30; defaults to the model choice's own count, ignored for larryvrh, FastH3 and Pika), `duration` (2–15 s), `seed` (optional), `aspect_ratio` (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `image` to follow the input picture), and files `image`, `last_image` or repeated `ref_image` / `ref_video`. A ref2va `lora` runs a reference job even with no `ref_image`, on the prompt alone. Reference videos (up to 3, at least 2 s) come after the images: the prompt calls them `<Video 1>`, `<Video 2>`, and the soundtrack of a video with audio is `<Audio k>`. The server trims each to the shot's length and scales it down to the shot's pixel area. Their tokens join every attention call, so a reference video costs time: a 5 s 544p shot takes ~100 s of sampling instead of ~26 s, 768p ~145 s, and 15 s with a 15 s reference ~560 s on a 4090. Optional `audio` (an audio file) with `audio_start` (seconds into the file, default 0) anchors that slice of the audio as the shot's soundtrack from the first frame; it works in every video mode.
+`POST /api/jobs` fields: `prompt`, `resolution` (`544p` / `768p`), `lora` (optional; a LoRA, FastH3 or Pika model id, defaults to the recommended LoRA), `lora_strength` (optional, 0–2, default 1; ignored for FastH3), `sampler` (optional, `euler` / `res_multistep` / `er_sde`; defaults to the model choice's own sampler, ignored for larryvrh, FastH3 and Pika), `steps` (optional, 1–30; defaults to the model choice's own count, ignored for larryvrh, FastH3 and Pika), `duration` (2–15 s), `seed` (optional), `aspect_ratio` (`16:9`, `9:16`, `4:3`, `3:4`, `1:1`, or `image` to follow the input picture), and files `image`, `last_image` or repeated `ref_image` / `ref_video`. A ref2va `lora` runs a reference job even with no `ref_image`, on the prompt alone. Reference videos accept up to three files of at least two seconds each. The server trims each to the shot's length and scales it down to the shot's pixel area. Their tokens join every attention call, so a reference video costs time: a 5 s 544p shot takes ~100 s of sampling instead of ~26 s, 768p ~145 s, and 15 s with a 15 s reference ~560 s on a 4090. Optional `audio` (an audio file) with `audio_start` (seconds into the file, default 0) anchors that slice of the audio as the shot's soundtrack from the first frame; it works in every video mode.
 
 A picture job sends `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design`), `prompt`, `aspect_ratio` and optional `seed`. Klein, Qwen and Ming accept input images for editing. Qwen and Ming use `aspect_ratio=image` for edits. The finished job has `picture_url`.
 
@@ -502,14 +515,7 @@ An upscale job (mode `upscale`) has `source` (the source job's id), `upscaler`, 
 
 Use **Export 1080p** on a finished video or RelayVSR result to encode a separate Full HD MP4. The export runs with FFmpeg and libx264 on the CPU, outside the GPU queue. It can keep the source frame rate or produce 30 fps by evenly repeating or dropping frames.
 
-```bash
-curl -F resolution=544p -F duration=5 -F aspect_ratio=16:9 \
-  -F "prompt=integrated_multimodal_description: A red panda sips cocoa by a frosty window.
-
-overall_soundscape: Crackling fireplace.
-
-non_diegetic_music: N/A" http://<gpu-host>:8190/api/jobs
-```
+Save the shared text-to-video example as `prompt.txt` and submit it with the video API. [H3 text-to-video prompt](doc/h3-video-directing-guide.md#text-to-video-t2v) · [Studio video API](doc/api.md#text-to-video)
 
 ## Headless launcher
 
@@ -528,6 +534,8 @@ It also takes `--first-frame`, `--last-frame`, repeated `--ref-image`, `--jobs-j
 [doc/narrated-image-workflow.md](doc/narrated-image-workflow.md) covers illustrated channels and series: a topic becomes episode outlines, complete scripts, dense still-image sequences, narration and Ken Burns editing. Artwork uses Studio's own Qwen Image API and speech uses Studio's own TTS API. Lock the visual style across the series and edit from selected character references whenever a defined character appears. This route supports history, children's picture books, science and other topics, independently of H3 audiovisual generation.
 
 [doc/directing-workflow.md](doc/directing-workflow.md) describes directing generated audiovisual shots through the Studio API: complete scripts, fixed character/location references and voices, reference-mode video generation, continuity checks, assembly and reviewed subtitles.
+
+Plan performance, camera coverage, and continuity, then select the prompt example for the job's video mode. [MiniMax-H3 Action, Camera, and Storyboards](doc/h3-video-directing-guide.md)
 
 [doc/novel-adaptation-workflow.md](doc/novel-adaptation-workflow.md) extends that route to novels: one source chapter per independent film, resuming the earliest unfinished chapter, adapting its essential plot before storyboarding, and sharing versioned character/location references and progress records across chapters.
 

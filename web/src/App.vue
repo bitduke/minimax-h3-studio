@@ -67,6 +67,7 @@ const picture = ref(null)
 const music = ref(null)
 const speech = ref(null)
 const asr = ref(null)
+const audioTools = ref(null)
 const upscale = ref(null)
 const form = ref(null)
 const confirmer = ref(null)
@@ -91,7 +92,7 @@ async function cancel(job) {
   refresh()
 }
 
-const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', t2m: 'song' }
+const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', t2m: 'song', cover: 'cover', audio_edit: 'edited audio' }
 
 async function remove(job) {
   const scene = job.prompt.match(/(?:integrated_multimodal_description|detailed_description):\s*([\s\S]*?)(\n\s*\n|$)/)
@@ -206,6 +207,7 @@ onMounted(async () => {
     picture.value = p.image || null
     mesh.value = p.mesh || null
     music.value = p.music || null
+    audioTools.value = p.audio_tools || null
     speech.value = p.speech || null
     asr.value = p.asr || null
     upscale.value = p.upscale || null
@@ -275,6 +277,7 @@ onUnmounted(() => {
         :music="music"
         :speech="speech"
         :asr="asr"
+        :audio-tools="audioTools"
         :ready="ready"
         @created="submitted"
       />

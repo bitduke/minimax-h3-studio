@@ -4,7 +4,6 @@ import { api } from '../api'
 export const voiceInputContext = Symbol('voiceInputContext')
 
 const MAX_RECORDING_SECONDS = 120
-const MIN_RECORDING_MS = 250
 const MIME_CANDIDATES = [
   { mime: 'audio/webm;codecs=opus', ext: '.webm' },
   { mime: 'audio/webm', ext: '.webm' },
@@ -26,7 +25,8 @@ let recorder = null
 let chunks = []
 let startedAt = 0
 let ticker = 0
-let stopAction = 'transcribe' // 'transcribe' | 'cancel'
+let limitTimer = 0
+let stoppedAt = 0
 let activeCallback = null
 let activeLanguage = 'auto'
 let activeRefresh = null
@@ -48,7 +48,9 @@ function extensionFor(mime, fallback) {
 
 function stopTracks() {
   clearInterval(ticker)
+  clearTimeout(limitTimer)
   ticker = 0
+  limitTimer = 0
   if (mediaStream) {
     for (const track of mediaStream.getTracks()) track.stop()
     mediaStream = null
@@ -98,8 +100,12 @@ function formatMicError(err, httpsAvailable) {
 
 export const voiceInputActive = computed(() => shared.phase !== 'idle')
 
-export function useVoiceInput(ownerId, { onResult, language } = {}) {
+export function useVoiceInput(ownerId, {
+  onResult, onRecording, language, minSeconds = .25, maxSeconds = MAX_RECORDING_SECONDS,
+} = {}) {
   const ctx = inject(voiceInputContext, null)
+  const localRecording = Boolean(onRecording)
+  let pendingPermission = null
 
   const queueBusy = computed(() => {
     if (!ctx) return false
@@ -118,6 +124,7 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
 
   const disabled = computed(() => {
     if (isOwner.value) return false
+    if (localRecording) return anotherActive.value
     return serverUnavailable.value || queueBusy.value || remoteDictating.value || anotherActive.value
   })
 
@@ -134,7 +141,7 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
 
   // If a job enters the queue while recording, abort immediately to respect the idle-only rule.
   watch(queueBusy, (busy) => {
-    if (busy && isOwner.value && (shared.phase === 'recording' || shared.phase === 'checking')) {
+    if (!localRecording && busy && isOwner.value && (shared.phase === 'recording' || shared.phase === 'checking')) {
       cancel('Queue became busy — voice input stopped.')
     }
   })
@@ -168,44 +175,59 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
     activeCallback = onResult
     activeLanguage = typeof language === 'function' ? language() : language || 'auto'
     activeRefresh = ctx?.refresh || null
+    const permission = Symbol()
+    pendingPermission = permission
 
     // Fresh server check before opening the mic, since background polling pauses up to 8 s when idle.
-    try {
-      const latest = await api.health()
-      if (shared.owner !== ownerId || shared.phase !== 'checking') return
-      if (latest.state !== 'ready') {
+    if (!localRecording) {
+      try {
+        const latest = await api.health()
+        if (pendingPermission !== permission) return
+        if (latest.state !== 'ready') {
+          resetState()
+          setError(ownerId, `Server is ${latest.state}; voice input is unavailable.`)
+          activeRefresh?.()
+          return
+        }
+        if (latest.running || latest.queued > 0 || latest.dictating) {
+          resetState()
+          setError(
+            ownerId,
+            latest.dictating
+              ? 'Voice input is already in progress.'
+              : 'Voice input is unavailable while jobs are running or queued.',
+          )
+          activeRefresh?.()
+          return
+        }
+      } catch {
+        if (pendingPermission !== permission) return
         resetState()
-        setError(ownerId, `Server is ${latest.state}; voice input is unavailable.`)
-        activeRefresh?.()
+        setError(ownerId, 'Server is unreachable.')
         return
       }
-      if (latest.running || latest.queued > 0 || latest.dictating) {
-        resetState()
-        setError(
-          ownerId,
-          latest.dictating
-            ? 'Voice input is already in progress.'
-            : 'Voice input is unavailable while jobs are running or queued.',
-        )
-        activeRefresh?.()
-        return
-      }
-    } catch {
-      resetState()
-      setError(ownerId, 'Server is unreachable.')
-      return
     }
 
     let stream
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      const audio = localRecording
+        ? { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: false }
+        : true
+      stream = await navigator.mediaDevices.getUserMedia({ audio })
     } catch (err) {
+      if (pendingPermission !== permission) return
+      pendingPermission = null
       resetState()
       setError(ownerId, formatMicError(err, httpsAvailable))
       return
     }
 
-    if (shared.owner !== ownerId || shared.phase !== 'checking' || queueBusy.value) {
+    if (pendingPermission !== permission) {
+      for (const track of stream.getTracks()) track.stop()
+      return
+    }
+    pendingPermission = null
+    if (shared.owner !== ownerId || shared.phase !== 'checking' || (!localRecording && queueBusy.value)) {
       for (const track of stream.getTracks()) track.stop()
       if (shared.owner === ownerId) resetState()
       return
@@ -215,7 +237,6 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
     try {
       mediaStream = stream
       chunks = []
-      stopAction = 'transcribe'
       recorder = picked?.mime
         ? new MediaRecorder(stream, { mimeType: picked.mime })
         : new MediaRecorder(stream)
@@ -226,39 +247,44 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
       return
     }
 
-    recorder.ondataavailable = (event) => {
+    const capture = recorder
+    capture.ondataavailable = (event) => {
+      if (recorder !== capture) return
       if (event.data && event.data.size > 0) chunks.push(event.data)
     }
 
-    recorder.onerror = () => {
+    capture.onerror = () => {
+      if (recorder !== capture) return
       const owner = shared.owner
       resetState()
       setError(owner, 'Recording failed unexpectedly.')
     }
 
-    recorder.onstop = async () => {
-      const action = stopAction
-      const owner = shared.owner
+    capture.onstop = async () => {
+      if (recorder !== capture) return
       const cb = activeCallback
       const lang = activeLanguage
       const refresh = activeRefresh
-      const durationMs = Date.now() - startedAt
+      const durationMs = (stoppedAt || performance.now()) - startedAt
       const recordedChunks = chunks.slice()
-      const mimeType = recorder?.mimeType || picked?.mime || 'audio/webm'
+      const mimeType = capture.mimeType || picked?.mime || 'audio/webm'
 
       stopTracks()
       recorder = null
       chunks = []
 
-      if (action === 'cancel' || owner !== ownerId) {
-        if (shared.owner === ownerId) resetState()
+      const blob = new Blob(recordedChunks, { type: mimeType })
+      if (durationMs < minSeconds * 1000 || blob.size === 0) {
+        resetState()
+        setError(ownerId, localRecording
+          ? `Record at least ${minSeconds} seconds for the target voice.`
+          : 'Recording was too short. Please speak a little longer.')
         return
       }
 
-      const blob = new Blob(recordedChunks, { type: mimeType })
-      if (durationMs < MIN_RECORDING_MS || blob.size === 0) {
+      if (localRecording) {
         resetState()
-        setError(ownerId, 'Recording was too short. Please speak a little longer.')
+        onRecording(new File([blob], `target-voice${extensionFor(blob.type, picked?.ext)}`, { type: blob.type }))
         return
       }
 
@@ -281,30 +307,35 @@ export function useVoiceInput(ownerId, { onResult, language } = {}) {
       }
     }
 
-    startedAt = Date.now()
+    try {
+      capture.start(250)
+    } catch (err) {
+      resetState()
+      setError(ownerId, formatMicError(err, httpsAvailable))
+      return
+    }
+    startedAt = performance.now()
+    stoppedAt = 0
     shared.phase = 'recording'
-    shared.elapsed = 0
-    recorder.start(250)
     ticker = setInterval(() => {
-      const secs = Math.floor((Date.now() - startedAt) / 1000)
-      shared.elapsed = secs
-      if (secs >= MAX_RECORDING_SECONDS) stop()
+      shared.elapsed = Math.floor((performance.now() - startedAt) / 1000)
     }, 250)
+    const limit = typeof maxSeconds === 'function' ? maxSeconds() : maxSeconds
+    // Leave room for the encoder's last packet at the upload duration limit.
+    limitTimer = setTimeout(stop, limit * 1000 - (localRecording ? 250 : 0))
   }
 
   function stop() {
     if (!isOwner.value || shared.phase !== 'recording') return
-    stopAction = 'transcribe'
     if (recorder && recorder.state !== 'inactive') {
+      stoppedAt = performance.now()
       recorder.stop()
-    } else {
-      resetState()
     }
   }
 
   function cancel(reason = '') {
     if (!isOwner.value) return
-    stopAction = 'cancel'
+    pendingPermission = null
     if (recorder && recorder.state !== 'inactive') {
       recorder.stop()
     }

@@ -178,6 +178,7 @@ async def delete_job(request):
         (settings.pictures, job["picture"]),
         (settings.speech if job["mode"] == "tts" else settings.music, job["audio"]),
         (settings.uploads, job["input_media"]),
+        (settings.uploads, (job["audio_options"] or {}).get("reference_media") if job["mode"] == "cover" else None),
         (settings.llm, (job["result"] or {}).get("output") if job["mode"] == "llm" else None),
         *((settings.transcripts, n) for n in (job["result"] or {}).get("transcript", {}).get("exports", {}).values()),
         (settings.thumbs, job["thumb"]),

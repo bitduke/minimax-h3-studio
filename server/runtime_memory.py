@@ -7,7 +7,7 @@ from engine_errors import MemoryPressure
 
 log = logging.getLogger("h3.memory")
 MIB = 1024**2
-EXTERNAL_TASKS = {"pixal3d", "audio_cpp", "llm"}
+EXTERNAL_TASKS = {"pixal3d", "audio_cpp", "llm", "audio_tools"}
 
 
 def is_memory_error(exc, mm=None):
@@ -64,6 +64,9 @@ class MemoryPolicy:
             # unloading on every preset/clone switch reloaded weights for each clip.
             audio.unload()
         reserve = int(mm.minimum_inference_memory())
+        if task == ("audio_tools", "audio_edit"):
+            # AuK-Flash's upstream CPU-offload benchmark uses about 17 GiB for a short clip.
+            reserve = max(reserve, 19 * 1024 * MIB)
         if audio is not None and audio.running and (task[0] == "llm" or mm.get_free_memory(device) < reserve):
             audio.stop()  # Release private CUDA caches/context if model unload was insufficient.
         changed = self.task != task

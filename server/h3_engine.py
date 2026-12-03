@@ -15,7 +15,7 @@ from engine_errors import Canceled
 from runtime_memory import MemoryPolicy
 from audio_runtime import AudioCppPool
 from audio_catalog import native_id as audio_native_id
-from pipelines import audio_cpp, llm
+from pipelines import audio_cpp, audio_tools, llm
 from llm_runtime import StrataServer
 from model_catalog import AUDIO_VAE, CLIP, DEFAULT_LORAS, LORAS, VIDEO_VAE, unet_file
 from pipelines import video, picture, music, relayvsr, pixal, media
@@ -380,3 +380,7 @@ class H3Engine:
     def run_llm(self, **kwargs):
         self._prepare_task(("llm", self.llm.model if self.llm else None))
         return llm.batch(self, **kwargs)
+
+    def process_audio(self, settings, job, output, on_progress, check):
+        self._prepare_task(("audio_tools", job["mode"]))
+        return audio_tools.run(settings, job, output, on_progress, check)

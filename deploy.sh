@@ -6,6 +6,7 @@
 #   ./deploy.sh server   server only (restarts the service)
 #   ./deploy.sh models   download the checkpoints into $H3_COMFYUI/models on the GPU machine
 #                        (extra arguments go to scripts/prepare_models.py, e.g. --skip ref2va)
+#   ./deploy.sh audio-tools  install standalone song cover and AuK runtimes without restarting
 #   ./deploy.sh install  set up a bare GPU machine with scripts/install.sh (NVIDIA driver, conda env,
 #                        ComfyUI, PyTorch, models; rerun to resume), then deploy frontend + server.
 #                        Extra arguments go to install.sh: --check only reports what is missing.
@@ -17,7 +18,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 TARGET=${1:-all}
-case "$TARGET" in all|web|server|models|install) ;; *) echo "usage: $0 [all|web|server|models|install]" >&2; exit 2 ;; esac
+case "$TARGET" in all|web|server|models|audio-tools|install) ;; *) echo "usage: $0 [all|web|server|models|audio-tools|install]" >&2; exit 2 ;; esac
 [ $# -gt 0 ] && shift
 
 if [ -f .env ]; then
@@ -85,6 +86,7 @@ render_unit() {
   unit=${unit//@AUDIOCPP_THREADS@/${H3_AUDIOCPP_THREADS:-8}}
   unit=${unit//@AUDIOCPP_INSTANCES@/${H3_AUDIOCPP_INSTANCES:-1}}
   unit=${unit//@AUDIOCPP_TIMEOUT@/${H3_AUDIOCPP_TIMEOUT:-1800}}
+  unit=${unit//@AUDIO_TOOLS_DIR@/${H3_AUDIO_TOOLS_DIR:-}}
   unit=${unit//@STRATA_DIR@/${H3_STRATA_DIR:-}}
   unit=${unit//@STRATA_CONFIG@/${H3_STRATA_CONFIG:-}}
   unit=${unit//@STRATA_PORT@/${H3_STRATA_PORT:-8192}}
@@ -171,6 +173,16 @@ deploy_models() {
   ssh -t "$HOST" "$(remote_env)python3 '$REMOTE/scripts/prepare_models.py' --comfyui '$H3_COMFYUI'$args"
 }
 
+deploy_audio_tools() {
+  local folder args=""
+  folder=$(expand_remote_tilde "${H3_AUDIO_TOOLS_DIR:-$DATA/audio_tools}")
+  remote "mkdir -p '$REMOTE/server' '$REMOTE/scripts'"
+  scp -q server/audio_tools_catalog.py "$HOST:$REMOTE/server/"
+  scp -q scripts/prepare_audio_tools.py "$HOST:$REMOTE/scripts/"
+  [ $# -eq 0 ] || args=$(printf ' %q' "$@")
+  remote "$(remote_env)python3 '$REMOTE/scripts/prepare_audio_tools.py' --root $(printf %q "$folder")$args"
+}
+
 install_only_mode() {
   local arg
   for arg in "$@"; do
@@ -183,6 +195,7 @@ install_only_mode() {
 }
 
 if [ "$TARGET" = models ]; then deploy_models "$@"; exit; fi
+if [ "$TARGET" = audio-tools ]; then deploy_audio_tools "$@"; exit; fi
 if [ "$TARGET" = install ]; then
   install_machine "$@"
   # Help, check or partial runs only report or prepare; a full install goes on to deploy.

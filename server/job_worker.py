@@ -9,6 +9,7 @@ import traceback
 from engine_errors import Canceled, MemoryPressure, QueueBusy
 from runtime_memory import is_memory_error
 from job_views import job_strength
+from audio_tools_catalog import TOOLS
 from model_catalog import RELAYVSR_MODELS
 
 log = logging.getLogger("h3")
@@ -25,6 +26,7 @@ class Worker(threading.Thread):
         self.queue = queue.Queue()
         self.running_id = None
         self.speech_jobs = {}  # running pooled speech job id -> cancel requested
+        self.audio_tool_cancel = None
         self.dictating = False
         self._idle_lock = threading.Lock()
         self.state = "loading"
@@ -132,9 +134,12 @@ class Worker(threading.Thread):
 
     def cancel(self, job_id):
         """Cancel one running job; pooled speech jobs stop only their own audio.cpp instance."""
+        audio_tool = self.audio_tool_cancel
         if job_id in self.speech_jobs:
             self.speech_jobs[job_id] = True
             self.engine.audio_cpp.request_stop(owner=job_id)
+        elif audio_tool is not None and audio_tool[0] == job_id:
+            audio_tool[1].set()
         elif self.running_id == job_id:
             self.engine.cancel()
 
@@ -230,25 +235,41 @@ class Worker(threading.Thread):
         pool = getattr(self.engine, "audio_cpp", None)
         if job["mode"] == "tts" and pool is not None and pool.size > 1 and self._run_speech_batch(job):
             return
+        audio_cancel = threading.Event() if job["mode"] in TOOLS else None
+        if audio_cancel is not None:
+            self.audio_tool_cancel = (job_id, audio_cancel)
         self.running_id = job_id
         self.store.update(
             job_id,
             status="running",
             started_at=time.time(),
-            stage="encoding",
+            stage="preprocessing" if audio_cancel is not None else "encoding",
             progress=0.0,
         )
         last = {"t": 0.0}
 
         def on_progress(stage, fraction):
             now = time.monotonic()
-            if fraction in (0.0, 1.0) or now - last["t"] > 0.5:
-                last["t"] = now
+            if fraction in (0.0, 1.0) or stage != last.get("stage") or now - last["t"] > 0.5:
+                last.update(t=now, stage=stage)
                 self.store.update(job_id, stage=stage, progress=round(fraction, 3))
 
         recover_memory = False
         video, thumb = f"{job_id}.mp4", f"{job_id}.jpg"
         try:
+            if audio_cancel is not None:
+                def check_audio():
+                    if audio_cancel.is_set():
+                        raise Canceled()
+
+                output = f"{job_id}.wav"
+                check_audio()
+                result = self.engine.process_audio(self.settings, job, self.settings.music / output, on_progress, check_audio)
+                self.store.update(job_id, status="done", stage="done", progress=1.0, audio=output,
+                                  duration=result["seconds"], result=result, finished_at=time.time())
+                log.info("job %s done %s", job_id, job["mode"])
+                return
+
             if job["mode"] in ("tts", "asr"):
                 options = job["audio_options"] or {}
                 source = self.settings.uploads / job["input_media"] if job["input_media"] else None
@@ -427,6 +448,7 @@ class Worker(threading.Thread):
                 except Exception:
                     log.exception("failed to record GPU memory status")
             self.running_id = None
+            self.audio_tool_cancel = None
         # The except block must be exited first: traceback frames can otherwise
         # keep failed inference tensors alive while we try to release VRAM.
         if recover_memory:

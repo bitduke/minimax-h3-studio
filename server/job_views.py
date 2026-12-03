@@ -1,6 +1,7 @@
 """Job serialization and queue positions shared by all HTTP endpoints."""
 
 from audio_catalog import model_info as audio_model_info
+from audio_tools_catalog import TOOLS, model_info as audio_tool_info
 
 from model_catalog import (
     LORAS,
@@ -39,6 +40,11 @@ def job_view(job, positions):
         view["models"] = stored
         output = (job["result"] or {}).get("output")
         view["output_url"] = f"/files/llm/{output}" if output else None
+    elif job["mode"] in TOOLS:
+        options = job["audio_options"] or {}
+        reference = options.get("reference_media")
+        view["reference_audio_url"] = f"/files/uploads/{reference}" if reference else None
+        view["models"] = stored or audio_tool_info(job["mode"], options)
     elif job["mode"] == "i23d":
         view["models"] = stored or pixal_model_info()
     elif job["mode"] in ("t2i", "i2i"):

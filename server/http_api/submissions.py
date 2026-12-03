@@ -13,6 +13,7 @@ from job_forms.media import music_fields
 from job_forms.picture import image_fields
 from job_forms.mesh import mesh_fields
 from job_forms.audio import speech_fields, asr_fields
+from job_forms.audio_tools import cover_fields, edit_fields
 from job_forms.llm import llm_fields
 
 BUILDERS = {
@@ -22,6 +23,8 @@ BUILDERS = {
     "3d": mesh_fields,
     "speech": speech_fields,
     "asr": asr_fields,
+    "cover": cover_fields,
+    "audio_edit": edit_fields,
     "llm": llm_fields,
 }
 
@@ -30,14 +33,14 @@ def common_fields(form):
     kind = form.get("kind") or "video"
     if kind not in BUILDERS:
         raise ValueError(f"unknown kind {kind}")
-    prompt = (
-        form.get("prompt") or {"3d": "Pixal3D image to 3D", "asr": "Transcription", "llm": "LLM batch"}.get(kind, "")
-    ).strip()
+    default_prompts = {"3d": "Pixal3D image to 3D", "asr": "Transcription", "llm": "LLM batch",
+                       "cover": "Song cover", "audio_edit": "Audio edit"}
+    prompt = (form.get("prompt") or default_prompts.get(kind, "")).strip()
     if not prompt:
         raise ValueError("prompt is required")
     if len(prompt) > MAX_PROMPT:
         raise ValueError("prompt is too long")
-    if kind in ("speech", "asr", "llm"):
+    if kind in ("speech", "asr", "llm", "cover", "audio_edit"):
         raw_seed = (form.get("seed") or "").strip()
         seed = int(raw_seed) % 2**32 if raw_seed.lstrip("-").isdigit() else random.randrange(2**32)
         return kind, {"prompt": prompt, "seed": seed}

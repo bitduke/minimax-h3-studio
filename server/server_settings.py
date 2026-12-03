@@ -24,6 +24,8 @@ HISTORY_KINDS = {
     "3d": ("i23d",),
     "speech": ("tts",),
     "asr": ("asr",),
+    "cover": ("cover",),
+    "audio_edit": ("audio_edit",),
     "llm": ("llm",),
 }
 
@@ -43,6 +45,7 @@ class ServerSettings:
     audio_cpp_threads: int = 8
     audio_cpp_timeout: int = 1800
     audio_cpp_instances: int = 1
+    audio_tools_dir: Path | None = None
     strata_dir: Path | None = None
     strata_config: Path | None = None
     strata_port: int = 8192
@@ -69,6 +72,7 @@ class ServerSettings:
             audio_cpp_threads=int(os.environ.get('H3_AUDIOCPP_THREADS', '8')),
             audio_cpp_timeout=int(os.environ.get('H3_AUDIOCPP_TIMEOUT', '1800')),
             audio_cpp_instances=int(os.environ.get('H3_AUDIOCPP_INSTANCES', '1')),
+            audio_tools_dir=Path(os.environ['H3_AUDIO_TOOLS_DIR']).expanduser().resolve() if os.environ.get('H3_AUDIO_TOOLS_DIR') else None,
             strata_dir=Path(os.environ["H3_STRATA_DIR"]).expanduser() if os.environ.get("H3_STRATA_DIR") else None,
             strata_config=Path(os.environ["H3_STRATA_CONFIG"]).expanduser() if os.environ.get("H3_STRATA_CONFIG") else None,
             strata_port=int(os.environ.get("H3_STRATA_PORT", "8192")),
@@ -103,6 +107,10 @@ class ServerSettings:
     @property
     def speech(self):
         return self.data / "speech"
+
+    @property
+    def audio_tools(self):
+        return self.audio_tools_dir or self.data / "audio_tools"
 
     @property
     def transcripts(self):

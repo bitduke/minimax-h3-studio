@@ -7,20 +7,22 @@ import MusicForm from './forms/MusicForm.vue'
 import MeshForm from './forms/MeshForm.vue'
 import SpeechForm from './forms/SpeechForm.vue'
 import TranscriptionForm from './forms/TranscriptionForm.vue'
+import AudioToolForm from './forms/AudioToolForm.vue'
 import './forms/form.css'
 
 const props = defineProps({
   resolutions: Array, groups: Array, loras: Array, defaultLoras: Object, aspects: Array, durationRange: Array,
   maxRefs: Number, maxRefVideos: Number, strengthRange: Array, samplers: Array,
-  picture: Object, music: Object, mesh: Object, speech: Object, asr: Object, ready: Boolean,
+  picture: Object, music: Object, mesh: Object, speech: Object, asr: Object, audioTools: Object, ready: Boolean,
 })
 const mode = defineModel('mode', { default: 't2v' })
 const emit = defineEmits(['created'])
-const forms = { video: VideoForm, picture: PictureForm, music: MusicForm, mesh: MeshForm, speech: SpeechForm, asr: TranscriptionForm }
+const forms = { video: VideoForm, picture: PictureForm, music: MusicForm, mesh: MeshForm, speech: SpeechForm, asr: TranscriptionForm, cover: AudioToolForm, audio_edit: AudioToolForm }
 const current = computed(() => generationModes.find((m) => m.id === mode.value) || generationModes[0])
 const child = ref(null)
 const familyProps = computed(() => {
-  const { picture, music, mesh, speech, asr, ready, ...video } = props
+  const { picture, music, mesh, speech, asr, audioTools, ready, ...video } = props
+  if (forms[current.value.family] === AudioToolForm) return { tool: current.value.id, config: audioTools?.[current.value.id], ready }
   if (current.value.family === 'speech') return { speech, ready, audioModel: current.value.audioModel }
   if (current.value.family === 'asr') return { asr, ready, audioModel: current.value.audioModel }
   return current.value.family === 'video' ? { ...video, ready, mode: mode.value }

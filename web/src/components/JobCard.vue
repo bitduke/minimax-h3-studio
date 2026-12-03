@@ -15,8 +15,8 @@ import { PhBookmarkSimple, PhCube, PhArrowCounterClockwise, PhDownloadSimple, Ph
 const props = defineProps({ job: Object, now: Number, upscale: Object })
 const emit = defineEmits(['cancel', 'remove', 'reuse', 'save-prompt', 'use-ref', 'use-frame', 'use-audio', 'use-3d', 'use-edit', 'use-voice', 'upscale'])
 
-const STAGES = { preprocessing: 'Preparing audio', synthesizing: 'Generating speech', transcribing: 'Transcribing audio', loading: 'Loading model', composing: 'Writing the song', encoding: 'Reading the prompt', sampling: 'Generating picture and sound', decoding: 'Decoding video', saving: 'Saving file', reading: 'Reading the video', upscaling: 'Upscaling' }
-const MODES = { tts: 'Speech', asr: 'Transcription', i23d: '3D', t2v: 'Text', i2v: 'First frame', fl2v: 'First + last', r2v: 'Reference', t2i: 'Picture', i2i: 'Image edit', t2m: 'Music', upscale: 'Upscale' }
+const STAGES = { preprocessing: 'Preparing audio', synthesizing: 'Generating speech', transcribing: 'Transcribing audio', loading: 'Loading model', composing: 'Writing the song', encoding: 'Reading the prompt', sampling: 'Generating picture and sound', decoding: 'Decoding video', saving: 'Saving file', reading: 'Reading the video', upscaling: 'Upscaling', separating: 'Separating lead vocal', pitch: 'Reading the melody', converting: 'Converting the singing voice', editing: 'Editing the audio', mixing: 'Mixing the cover' }
+const MODES = { tts: 'Speech', asr: 'Transcription', i23d: '3D', t2v: 'Text', i2v: 'First frame', fl2v: 'First + last', r2v: 'Reference', t2i: 'Picture', i2i: 'Image edit', t2m: 'Music', upscale: 'Upscale', cover: 'Song cover', audio_edit: 'Audio edit' }
 
 // Sampling dominates the run time, so it gets most of the bar.
 const SPANS = { loading: [0, 0], encoding: [0, 0.05], sampling: [0.05, 0.86], decoding: [0.86, 0.98], saving: [0.98, 1] }
@@ -35,9 +35,27 @@ const isSpeech = computed(() => props.job.mode === 'tts')
 const isASR = computed(() => props.job.mode === 'asr')
 const isNativeAudio = computed(() => isSpeech.value || isASR.value)
 const isMusic = computed(() => props.job.mode === 't2m')
+const isAudioTool = computed(() => ['cover', 'audio_edit'].includes(props.job.mode))
+const original = ref(false)
+const audioPlayer = ref(null)
+let resumeAudio = null
+function compareAudio(showOriginal) {
+  if (original.value === showOriginal) return
+  const player = audioPlayer.value
+  resumeAudio ||= { time: player.currentTime, playing: !player.paused }
+  original.value = showOriginal
+}
+function restoreAudioPosition(event) {
+  if (!resumeAudio) return
+  const player = event.target
+  player.currentTime = Math.min(resumeAudio.time, player.duration)
+  if (resumeAudio.playing) player.play().catch(() => {})
+  resumeAudio = null
+}
 const isUpscale = computed(() => props.job.mode === 'upscale')
 const canSavePrompt = computed(() => !!promptCategoryForMode(props.job.mode) && !!props.job.prompt?.trim())
 const overall = computed(() => {
+  if (isAudioTool.value) return props.job.progress || 0
   const spans = is3D.value ? MESH_SPANS : isPicture.value ? PICTURE_SPANS : isMusic.value ? MUSIC_SPANS
     : isUpscale.value ? UPSCALE_SPANS : SPANS
   const span = spans[props.job.stage]
@@ -52,7 +70,7 @@ const elapsed = computed(() => {
 
 const frames = computed(() => props.job.result?.frames)
 const clipLength = computed(() => {
-  if (isMusic.value || isSpeech.value || isASR.value) {
+  if (isMusic.value || isSpeech.value || isASR.value || isAudioTool.value) {
     if (!props.job.duration && !props.job.result?.seconds) return '-'
     const s = Math.round(props.job.result?.seconds ?? props.job.duration)
     return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
@@ -98,12 +116,17 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <template>
   <article class="card" :class="job.status">
-    <div class="screen" :class="{ music: isMusic || isSpeech, transcription: isASR && job.status === 'done' }" :style="{ aspectRatio: is3D ? '1 / 1' : isASR && job.status === 'done' ? 'auto' : (isMusic || isNativeAudio) ? '16 / 6' : `${job.width} / ${job.height}` }">
+    <div class="screen" :class="{ music: isMusic || isSpeech || isAudioTool, transcription: isASR && job.status === 'done' }" :style="{ aspectRatio: is3D ? '1 / 1' : isASR && job.status === 'done' ? 'auto' : (isMusic || isNativeAudio || isAudioTool) ? '16 / 6' : `${job.width} / ${job.height}` }">
       <TranscriptResult v-if="isASR && job.status === 'done'" :transcript="job.result?.transcript" />
       <ModelPreview v-else-if="is3D && job.model_3d_url" :src="job.model_3d_url" :poster="job.thumb_url" />
-      <div v-else-if="(isMusic || isSpeech) && job.status === 'done' && job.audio_url" class="player">
-        <PhSpeakerHigh v-if="isSpeech" :size="34" weight="duotone" /><PhMusicNotes v-else :size="34" weight="duotone" />
-        <audio :src="job.audio_url" controls :preload="isSpeech ? 'metadata' : 'none'" />
+      <div v-else-if="(isMusic || isSpeech || isAudioTool) && job.status === 'done' && job.audio_url" class="player">
+        <div v-if="isAudioTool && job.input_media_url" class="compare-audio" role="group" aria-label="Audio version">
+          <button type="button" class="btn small" :aria-pressed="!original" @click="compareAudio(false)">{{ job.mode === 'cover' ? 'Cover' : 'Edited' }}</button>
+          <button type="button" class="btn small" :aria-pressed="original" @click="compareAudio(true)">Original</button>
+        </div>
+        <PhSpeakerHigh v-else-if="isSpeech" :size="34" weight="duotone" /><PhMusicNotes v-else :size="34" weight="duotone" />
+        <audio ref="audioPlayer" :src="original ? job.input_media_url : job.audio_url" controls
+          :preload="isSpeech || isAudioTool ? 'metadata' : 'none'" @loadedmetadata="restoreAudioPosition" />
       </div>
       <PictureViewer
         v-else-if="job.status === 'done' && job.picture_url"
@@ -149,7 +172,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
       <dl class="specs mono">
         <div><dt>Mode</dt><dd>{{ isSpeech ? ({ generate: 'Speech', clone: 'Voice clone', design: 'Voice design' }[job.audio_options?.speech_mode] || 'Speech') : MODES[job.mode] || job.mode }}<template v-if="job.mode === 'r2v'"><template v-if="job.refs.length || !job.ref_videos?.length"> ×{{ job.refs.length }}</template><template v-if="job.ref_videos?.length"> + {{ job.ref_videos.length }} video</template></template><PhImage v-else-if="job.image" :size="12" /><PhSpeakerHigh v-if="job.guide_audio" :size="12" :title="`Guide audio from ${job.audio_start || 0} s`" /></dd></div>
-        <div v-if="!isMusic && !is3D && !isNativeAudio"><dt>Size</dt><dd>{{ job.width }}×{{ job.height }}</dd></div>
+        <div v-if="!isMusic && !is3D && !isNativeAudio && !isAudioTool"><dt>Size</dt><dd>{{ job.width }}×{{ job.height }}</dd></div>
         <div v-if="!isPicture && !is3D"><dt>Length</dt><dd>{{ clipLength }}</dd></div>
         <div v-if="is3D"><dt>Detail</dt><dd>{{ job.mesh_options?.resolution }} · {{ (job.mesh_options?.texture_size || 2048) / 1024 }}K</dd></div>
         <div v-if="is3D && job.result?.faces"><dt>Faces</dt><dd>{{ job.result.faces.toLocaleString() }}</dd></div>
@@ -178,7 +201,7 @@ onBeforeUnmount(() => observer?.disconnect())
               <PhDownloadSimple :size="14" />Download
             </a>
             <MediaShareButton v-if="job.status === 'done' && job.video_url" :url="job.video_url" :filename="`h3_${job.id}.mp4`" mime="video/mp4" label="Save" />
-            <a v-if="job.audio_url" class="btn small" :href="job.audio_url" :download="`${isSpeech ? 'speech' : 'music'}_${job.id}.${isSpeech ? 'wav' : 'mp3'}`">
+            <a v-if="job.audio_url" class="btn small" :href="job.audio_url" :download="isAudioTool ? `${job.mode}_${job.id}.wav` : `${isSpeech ? 'speech' : 'music'}_${job.id}.${isSpeech ? 'wav' : 'mp3'}`">
               <PhDownloadSimple :size="14" />Download
             </a>
             <a v-if="job.picture_url" class="btn icon small" :href="job.picture_url" :download="`${job.image_model || 'moss'}_${job.id}.png`" aria-label="Download" title="Download">
@@ -222,6 +245,8 @@ onBeforeUnmount(() => observer?.disconnect())
   gap: 14px; padding: 16px; color: #dfe1e6;
 }
 .player audio { width: min(100%, 420px); }
+.compare-audio { display: flex; gap: 6px; }
+.compare-audio button[aria-pressed='true'] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
 .lyrics summary { cursor: pointer; color: var(--accent); font-size: 12px; }
 .lyrics pre {
   margin: 6px 0 0; font: 12px/1.5 var(--font); color: var(--text-2); white-space: pre-wrap;

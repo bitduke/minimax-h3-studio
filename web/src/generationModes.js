@@ -1,4 +1,4 @@
-import { PhCube, PhFilmStrip, PhImage, PhMusicNotes, PhTextT, PhUserFocus, PhMicrophone, PhTextAlignLeft } from '@phosphor-icons/vue'
+import { PhCube, PhFilmStrip, PhImage, PhMusicNotes, PhTextT, PhUserFocus, PhMicrophone, PhTextAlignLeft, PhMicrophoneStage, PhWaveform } from '@phosphor-icons/vue'
 
 // Navigation and form routing share one registry. New families add an entry here.
 export const generationModes = [
@@ -10,6 +10,8 @@ export const generationModes = [
   { id: 'qwen-image-21-turbo', family: 'picture', imageModel: 'qwen-image-21-turbo', group: 'IMAGE', label: 'Qwen Image 2.1', model: '8-step Turbo · Generate & edit', hint: '8-step Turbo · Generate & edit', short: 'QW', icon: PhImage },
   { id: 'ming-image-02-design', family: 'picture', imageModel: 'ming-image-02-design', group: 'IMAGE', label: 'Ming Image 0.2 Design', model: '12-step · Generate & edit', hint: '12-step · Generate & edit', short: 'MI', icon: PhImage },
   { id: 't2m', family: 'music', group: 'AUDIO', label: 'Compose music', model: 'MiniMax Music 3', icon: PhMusicNotes },
+  { id: 'cover', family: 'cover', group: 'AUDIO', label: 'Cover song', model: 'SoulX-Singer-SVC', icon: PhMicrophoneStage },
+  { id: 'audio_edit', family: 'audio_edit', group: 'AUDIO', label: 'Edit audio', model: 'AuK-Flash', icon: PhWaveform },
   { id: 'speech-qwen3_tts', family: 'speech', audioModel: 'qwen3_tts', group: 'SPEECH', label: 'Qwen3-TTS', model: '1.7B · Generate / clone / design', short: 'QT', icon: PhMicrophone },
   { id: 'speech-voxcpm2', family: 'speech', audioModel: 'voxcpm2', group: 'SPEECH', label: 'VoxCPM2', model: 'Generate / clone / design', short: 'VX', icon: PhMicrophone },
   { id: 'speech-omnivoice', family: 'speech', audioModel: 'omnivoice', group: 'SPEECH', label: 'OmniVoice', model: 'Multilingual · Generate / clone / design', short: 'OV', icon: PhMicrophone },
@@ -29,6 +31,8 @@ export const historyTypes = {
   video: { kind: 'video', label: 'Videos', empty: 'Your generated videos and upscales will appear here.' },
   picture: { kind: 'image', label: 'Pictures', empty: 'Your generated pictures will appear here.' },
   music: { kind: 'music', label: 'Music', empty: 'Your generated songs will appear here.' },
+  cover: { kind: 'cover', label: 'Song covers', empty: 'Your song covers will appear here.' },
+  audio_edit: { kind: 'audio_edit', label: 'Audio edits', empty: 'Your edited audio will appear here.' },
   speech: { kind: 'speech', label: 'Speech', empty: 'Your generated speech and voice clones will appear here.' },
   asr: { kind: 'asr', label: 'Transcripts', empty: 'Your transcribed recordings will appear here.' },
   mesh: { kind: '3d', label: '3D models', empty: 'Your generated 3D models will appear here.' },

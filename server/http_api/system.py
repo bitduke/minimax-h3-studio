@@ -7,6 +7,7 @@ import tempfile
 from aiohttp import web
 from engine_errors import MemoryPressure, QueueBusy
 from image_models import IMAGE_MODELS, picture_size
+from audio_tools_catalog import presets as audio_tools_presets
 from audio_catalog import SPEECH_MODELS, ASR_MODELS, LANGUAGES, OMNI_INSTRUCTION_GROUPS
 from job_forms.audio import base_options, media_upload
 from model_catalog import (
@@ -91,6 +92,7 @@ async def ca_cert(request):
 async def presets(request):
     return web.json_response(
         {
+            "audio_tools": audio_tools_presets(request.app["settings"].audio_tools),
             "resolutions": [
                 {
                     "id": k,
