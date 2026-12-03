@@ -3,6 +3,7 @@
 import os
 import re
 import shlex
+from environment_config import read_config
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -53,32 +54,50 @@ class ServerSettings:
     strata_concurrency: int = 16
     strata_timeout: int = 1800
     comfy_args: tuple = ("--enable-triton-backend", "--use-sage-attention")
+    python: Path | None = None
+    pip_index: str = ""
 
     @classmethod
     def from_env(cls):
+        try:
+            config = read_config()
+        except (OSError, ValueError):
+            config = {}  # The Environment page reports a damaged configuration.
+
+        def value(name, variable, default=None):
+            return config.get(name, os.environ.get(variable) or default)
+
+        def path(name, variable, default=None, *, executable=False):
+            raw = value(name, variable, default)
+            if not raw:
+                return None
+            target = Path(raw).expanduser().absolute()
+            # Resolving a virtualenv's Python symlink would leave that environment.
+            return target if executable else target.resolve()
+
         return cls(
-            comfyui=Path(os.environ["H3_COMFYUI"]).expanduser()
-            if os.environ.get("H3_COMFYUI")
-            else None,
-            data=Path(os.environ.get("H3_DATA", ROOT / "data")).expanduser().resolve(),
-            web_dist=Path(os.environ.get("H3_WEB_DIST", ROOT / "web_dist")).expanduser().resolve(),
+            comfyui=path("comfyui", "H3_COMFYUI"),
+            data=path("data", "H3_DATA", ROOT / "data"),
+            web_dist=Path(os.environ.get("H3_WEB_DIST") or (ROOT / "web_dist" if (ROOT / "web_dist").is_dir() else ROOT / "web/dist")).expanduser().resolve(),
             host=os.environ.get("H3_HOST", "0.0.0.0"),
             port=int(os.environ.get("H3_PORT", "8190")),
-            https_enabled=_env_flag("H3_HTTPS", False),
-            https_port=int(os.environ.get("H3_HTTPS_PORT") or "8443"),
+            https_enabled=config.get("https_enabled", _env_flag("H3_HTTPS", False)),
+            https_port=int(value("https_port", "H3_HTTPS_PORT", 8443)),
             tls_hosts=tuple(h for h in re.split(r"[\s,]+", os.environ.get("H3_TLS_HOSTS", "").strip()) if h),
-            audio_cpp_dir=Path(os.environ['H3_AUDIOCPP_DIR']).expanduser().resolve() if os.environ.get('H3_AUDIOCPP_DIR') else None,
+            audio_cpp_dir=path("audio_cpp_dir", "H3_AUDIOCPP_DIR"),
             audio_cpp_port=int(os.environ.get('H3_AUDIOCPP_PORT', '8191')),
             audio_cpp_threads=int(os.environ.get('H3_AUDIOCPP_THREADS', '8')),
             audio_cpp_timeout=int(os.environ.get('H3_AUDIOCPP_TIMEOUT', '1800')),
             audio_cpp_instances=int(os.environ.get('H3_AUDIOCPP_INSTANCES', '1')),
-            audio_tools_dir=Path(os.environ['H3_AUDIO_TOOLS_DIR']).expanduser().resolve() if os.environ.get('H3_AUDIO_TOOLS_DIR') else None,
-            strata_dir=Path(os.environ["H3_STRATA_DIR"]).expanduser() if os.environ.get("H3_STRATA_DIR") else None,
-            strata_config=Path(os.environ["H3_STRATA_CONFIG"]).expanduser() if os.environ.get("H3_STRATA_CONFIG") else None,
+            audio_tools_dir=path("audio_tools_dir", "H3_AUDIO_TOOLS_DIR"),
+            strata_dir=path("strata_dir", "H3_STRATA_DIR"),
+            strata_config=path("strata_config", "H3_STRATA_CONFIG"),
             strata_port=int(os.environ.get("H3_STRATA_PORT", "8192")),
             strata_parallel=int(os.environ.get("H3_STRATA_PARALLEL", "8")),
             strata_concurrency=int(os.environ.get("H3_STRATA_CONCURRENCY", "16")),
             strata_timeout=int(os.environ.get("H3_STRATA_TIMEOUT", "1800")),
+            python=path("python", "H3_PYTHON", executable=True),
+            pip_index=value("pip_index", "PIP_INDEX_URL", "") or "",
             comfy_args=tuple(
                 shlex.split(
                     os.environ.get(

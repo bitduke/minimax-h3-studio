@@ -3,10 +3,12 @@
 from server_settings import MAX_PROMPT
 
 
-def music_fields(form, common, settings):
+def music_fields(form, common, settings, *, check_models=None):
     lyrics = (form.get("lyrics") or "").strip()
     if len(lyrics) > MAX_PROMPT:
         raise ValueError("lyrics are too long")
+    if check_models:
+        check_models(mode="t2m")
     return dict(
         mode="t2m",
         prompt=common["prompt"],

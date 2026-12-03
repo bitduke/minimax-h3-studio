@@ -200,10 +200,19 @@ export function useVoiceInput(ownerId, {
           activeRefresh?.()
           return
         }
-      } catch {
+        if (latest.model_downloads) {
+          const model = await api.model('qwen3_asr')
+          if (pendingPermission !== permission) return
+          if (model.status !== 'ready') {
+            resetState()
+            setError(ownerId, model.message || 'Download Qwen3-ASR in Models, then try voice input again.')
+            return
+          }
+        }
+      } catch (err) {
         if (pendingPermission !== permission) return
         resetState()
-        setError(ownerId, 'Server is unreachable.')
+        setError(ownerId, err?.message || 'Server is unreachable.')
         return
       }
     }
@@ -348,6 +357,7 @@ export function useVoiceInput(ownerId, {
       cancel()
     }
   }
+  if (ctx?.workspaceHidden) watch(ctx.workspaceHidden, (visible) => { if (visible) stopIfLive() })
   onDeactivated(stopIfLive)
   onUnmounted(stopIfLive)
 

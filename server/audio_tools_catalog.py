@@ -2,6 +2,7 @@
 
 import os
 import subprocess
+from functools import lru_cache
 from shutil import which
 
 COVER_SECONDS = 300
@@ -121,28 +122,33 @@ def ffmpeg_path():
         if not executable:
             continue
         try:
-            result = subprocess.run(
-                [executable, "-version"],
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                timeout=2,
-                check=False,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+            if _ffmpeg_works(executable, os.stat(executable).st_mtime_ns):
+                return executable
+        except OSError:
             continue
-        if result.returncode == 0:
-            return executable
     return None
 
 
-def installed(root, model):
+@lru_cache(maxsize=16)
+def _ffmpeg_works(executable, _modified):
+    try:
+        return subprocess.run(
+            [executable, "-version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=2, check=False,
+        ).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def installed(root, model, *, verifying=False):
     directory = root / model
     module = "soulxsinger" if model == SOULX else "src/auk"
     packages = ["torch", "torchaudio", "transformers"]
     if model == AUK:
         packages.append("auk")
     return bool(
-        (directory / ".venv/bin/python").is_file()
+        (verifying or not (directory / ".runtime-pending").exists())
+        and (directory / ".venv/bin/python").is_file()
         and (directory / "source" / module).is_dir()
         and any(
             all((site / package).is_dir() for package in packages)

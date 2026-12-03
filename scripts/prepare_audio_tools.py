@@ -2,6 +2,7 @@
 """Prepare standalone SoulX-Singer-SVC and AuK-Flash CUDA environments."""
 
 import argparse
+import fcntl
 import os
 import subprocess
 import sys
@@ -46,13 +47,32 @@ def run(*command, cwd=None, env=None):
     subprocess.run(command, cwd=cwd, env=env, check=True)
 
 
+def uv_executable():
+    for path in (which("uv"), Path(sys.executable).parent / "uv", Path.home() / ".local/bin/uv"):
+        if path and Path(path).is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
+
+
 def prepare(root, model, uv):
     directory = root / model
     directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".prepare.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        pending = directory / ".runtime-pending"
+        pending.touch()
+        prepare_environment(root, model, uv, directory)
+        verify(root, model, preparing=True)
+        pending.unlink()
+
+
+def prepare_environment(root, model, uv, directory):
     env = {
         **os.environ,
         "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(root / ".uv-cache")),
     }
+    if env.get("PIP_INDEX_URL"):
+        env.setdefault("UV_DEFAULT_INDEX", env["PIP_INDEX_URL"])
     python = directory / ".venv/bin/python"
     if not python.is_file():
         run(uv, "venv", "--python", sys.executable, str(directory / ".venv"), env=env)
@@ -97,6 +117,9 @@ def prepare(root, model, uv):
     run(uv, "pip", "check", "--python", str(python), env=env)
 
     for repo, revision, folder, names in FILES[model]:
+        names = [name for name in names if not (directory / folder / name).is_file()]
+        if not names:
+            continue
         run(
             str(python),
             "-c",
@@ -108,11 +131,10 @@ def prepare(root, model, uv):
             str(directory / folder),
             *names,
         )
-    verify(root, model)
 
 
-def verify(root, model):
-    if not installed(root, model):
+def verify(root, model, *, preparing=False):
+    if not installed(root, model, verifying=preparing):
         raise SystemExit(
             f"Missing {model} source, environment, weights, or ffmpeg under {root}"
         )
@@ -158,11 +180,11 @@ def main():
         .expanduser()
         .resolve()
     )
-    uv = which("uv") or (Path.home() / ".local/bin/uv")
+    uv = uv_executable()
     if not args.check and not ((3, 10) <= sys.version_info[:2] <= (3, 12)):
         parser.error("run preparation with Python 3.10, 3.11, or 3.12")
     if not args.check and (
-        not Path(uv).is_file() or not which("git") or not ffmpeg_path()
+        not uv or not which("git") or not ffmpeg_path()
     ):
         parser.error("install uv, git and ffmpeg before preparing audio tools")
     for model in args.only or SOURCES:

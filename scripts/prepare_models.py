@@ -21,8 +21,6 @@ from concurrent.futures import ThreadPoolExecutor
 import os
 import sys
 from pathlib import Path
-import urllib.error
-from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "server"))
@@ -49,8 +47,8 @@ from model_catalog import (  # noqa: E402
 
 from image_models import IMAGE_FILES, IMAGE_CHECKSUMS
 from audio_catalog import AUDIO_GROUPS, AUDIO_CHECKSUMS, audio_manifest
-from model_download import download, verify_checksum
-from prepare_audio_runtime import install_runtime
+from model_download import fetch_file
+from prepare_audio_runtime import install_runtime, runtime_installed
 
 COMFY_REPO = "Comfy-Org/MiniMax-H3"
 LARRYVRH_NODE = "custom_nodes/ComfyUI-MiniMax-H3-Turbo"
@@ -159,6 +157,46 @@ def manifest():
     ] + audio_manifest()
 
 
+def asset_path(item, models, audio_root):
+    group, _, _, sub, name, family = item
+    base = (audio_root if group == "audio-runtime" else audio_root / "models") if family == "audio" else models
+    return base / sub / name
+
+
+def asset_ready(item, models, audio_root):
+    if item[0] == "audio-runtime":
+        return runtime_installed(audio_root)
+    path = asset_path(item, models, audio_root)
+    try:
+        return path.is_file() and path.stat().st_size > 0
+    except OSError:
+        return False
+
+
+def hf_url(repo, path, revision="main", *, endpoint=None):
+    endpoint = (endpoint or os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
+    return f"{endpoint}/{repo}/resolve/{revision}/{path}"
+
+
+def asset_urls(item, *, hf_endpoint=None):
+    _, repo, path, _, _, _ = item
+    if repo.startswith("https://"):
+        return [repo]
+    urls = [hf_url(repo, path, endpoint=hf_endpoint)]
+    if hf_endpoint is None and (os.environ.get("H3_MODEL_SOURCE") or "").lower() == "modelscope":
+        urls.insert(0, f"https://www.modelscope.cn/models/{repo}/resolve/master/{path}")
+    return urls
+
+
+def fetch_asset(item, models, audio_root, *, connections=1, verify_existing=True, on_progress=None, check=None, hf_endpoint=None):
+    group, _, _, _, name, _ = item
+    install = (lambda: install_runtime(audio_root)) if group == "audio-runtime" else None
+    fetch_file(
+        asset_urls(item, hf_endpoint=hf_endpoint), asset_path(item, models, audio_root), CHECKSUMS.get(name), connections,
+        on_progress=on_progress, check=check, install=install, verify_existing=verify_existing,
+    )
+
+
 def main():
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -197,16 +235,6 @@ def main():
     p.add_argument("--list", action="store_true", help="print the files and exit")
     args = p.parse_args()
 
-    endpoint = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
-    # ModelScope keeps copies of many Hugging Face repos under the same names and paths (not of every
-    # repo); a file it does not have is fetched from HF_ENDPOINT instead.
-    modelscope = (os.environ.get("H3_MODEL_SOURCE") or "").lower() == "modelscope"
-
-    def sources(repo, path):
-        if repo.startswith("https://"):
-            return [repo]
-        hf = f"{endpoint}/{repo}/resolve/main/{path}"
-        return [f"https://www.modelscope.cn/models/{repo}/resolve/master/{path}", hf] if modelscope else [hf]
     items = [
         it
         for it in manifest()
@@ -231,30 +259,12 @@ def main():
         p.error(f"{models} does not exist; point --comfyui at a ComfyUI checkout")
 
     def fetch(item):
-        i, (group, repo, path, sub, name, family) = item
-        base = (audio_root if group == "audio-runtime" else audio_root / "models") if family == "audio" else models
-        dest = base / sub / name
+        i, asset = item
+        _, repo, _, sub, name, _ = asset
         try:
-            if dest.exists():
-                verify_checksum(dest, CHECKSUMS.get(name))
-                if group == "audio-runtime":
-                    install_runtime(audio_root)
-                print(f"[{i}/{len(items)}] ok      {sub}/{name}")
-                return None
-            print(f"[{i}/{len(items)}] fetch   {sub}/{name}  ({repo})")
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            urls = sources(repo, path)
-            for n, url in enumerate(urls, 1):
-                try:
-                    download(url, dest, CHECKSUMS.get(name), args.connections)
-                    break
-                except urllib.error.HTTPError as e:
-                    # Only a file the mirror does not have moves on; other errors stay resumable from the same source.
-                    if e.code != 404 or n == len(urls):
-                        raise
-                    print(f"    not on {urlsplit(url).hostname}; trying {urlsplit(urls[n]).hostname}")
-            if group == "audio-runtime":
-                install_runtime(audio_root)
+            verb = "check" if asset_ready(asset, models, audio_root) else "fetch"
+            print(f"[{i}/{len(items)}] {verb:7} {sub}/{name}  ({repo})")
+            fetch_asset(asset, models, audio_root, connections=args.connections)
         except Exception as e:
             print(f"\n    failed {name}: {e}")
             return name
@@ -277,8 +287,6 @@ def main():
             f"\n{len(failed)} download(s) failed: {', '.join(failed)}; rerun to resume."
         )
         sys.exit(1)
-    if any(it[0] == "audio-runtime" for it in items):
-        install_runtime(audio_root)
     print("\nall models ready")
 
 

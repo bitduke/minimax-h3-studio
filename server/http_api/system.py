@@ -1,6 +1,7 @@
 """System endpoints."""
 
 import asyncio
+from contextlib import nullcontext
 import logging
 from pathlib import Path
 import tempfile
@@ -34,6 +35,9 @@ from model_catalog import (
     pixal_model_info,
     upscale_model_info,
 )
+from model_provision import ACTIVE, AUDIO_RUNTIME_BUNDLE, BUNDLES, DEFAULT_HF_SOURCE, HF_SOURCES, ModelRequired
+from .environment import require_inference_environment, setup_required
+from .common import check_models, model_required
 from server_settings import DURATION_RANGE
 
 log = logging.getLogger("h3")
@@ -42,9 +46,11 @@ log = logging.getLogger("h3")
 async def health(request):
     worker = request.app["worker"]
     settings = request.app["settings"]
+    environment = request.app.get("environment")
     return web.json_response(
         {
             "state": worker.state,
+            "setup_required": bool(environment and environment.setup_required),
             "load_error": worker.load_error,
             "running": worker.running_id,
             "family": worker.engine.family,
@@ -61,14 +67,17 @@ async def health(request):
             ],
             "queued": len(request.app["store"].queued_ids()),
             "dictating": worker.dictating,
+            "model_downloads": request.app["models"] is not None,
+            "model_download_active": bool(request.app["models"] and request.app["models"].has_active_downloads()),
+            "environment_busy": bool(environment and (environment.busy_installing or environment.restarting)),
             "loaded_at": worker.loaded_at,
             "audio_cpp": worker.engine.audio_cpp.status if getattr(worker.engine, "audio_cpp", None) else None,
             "llm": worker.engine.llm.status if getattr(worker.engine, "llm", None) else None,
             "memory": dict(worker.engine.memory.status) if hasattr(worker.engine, "memory") else None,
             "transport": {
                 "http_port": settings.port,
-                "https_port": settings.https_port if settings.https_enabled else None,
-                "ca_url": "/ca.crt" if settings.https_enabled else None,
+                "https_port": settings.https_port if settings.https_enabled and not (environment and environment.tls_error) else None,
+                "ca_url": "/ca.crt" if settings.https_enabled and not (environment and environment.tls_error) else None,
             },
         }
     )
@@ -90,9 +99,13 @@ async def ca_cert(request):
 
 
 async def presets(request):
+    tools = audio_tools_presets(request.app["settings"].audio_tools)
+    if request.app["models"] is not None:
+        for tool in tools.values():
+            tool["on_demand"] = True
     return web.json_response(
         {
-            "audio_tools": audio_tools_presets(request.app["settings"].audio_tools),
+            "audio_tools": tools,
             "resolutions": [
                 {
                     "id": k,
@@ -164,6 +177,60 @@ async def presets(request):
     )
 
 
+async def models(request):
+    manager = request.app["models"]
+    include_storage = request.query.get("storage") == "1"
+    if manager is None:
+        inventory = {"models": [], "storage": None} if include_storage else []
+    else:
+        inventory = await asyncio.to_thread(manager.inventory, model_source(request), include_storage=include_storage)
+    return web.json_response(inventory, headers={"Cache-Control": "no-store"})
+
+
+def model_source(request):
+    source = request.query.get("source", DEFAULT_HF_SOURCE)
+    if source not in HF_SOURCES:
+        raise web.HTTPBadRequest(
+            text='{"error": "Choose HF Mirror or Hugging Face (official)."}',
+            content_type="application/json",
+        )
+    return source
+
+
+def model_target(request):
+    manager = request.app["models"]
+    key = request.match_info["id"]
+    if manager is None or key not in BUNDLES or key == AUDIO_RUNTIME_BUNDLE:
+        raise web.HTTPNotFound()
+    return manager, key
+
+
+async def model(request):
+    manager, key = model_target(request)
+    info = await asyncio.to_thread(manager.view, key, probe=False, source=model_source(request))
+    return web.json_response(info, headers={"Cache-Control": "no-store"})
+
+
+async def pause_model(request):
+    manager, key = model_target(request)
+    return web.json_response(await asyncio.to_thread(manager.pause, key, model_source(request)))
+
+
+async def prepare_model(request):
+    manager, key = model_target(request)
+    source = model_source(request)
+    controller = request.app.get("environment")
+    async with controller.guard if controller else nullcontext():
+        if controller and (controller.restarting or controller.busy_installing):
+            raise setup_required()
+        try:
+            await asyncio.to_thread(manager.prepare, key, source)
+        except ValueError as exc:
+            return web.json_response({"error": str(exc)}, status=409)
+    info = await asyncio.to_thread(manager.view, key, probe=False, source=source)
+    return web.json_response(info, status=202 if info["status"] in ACTIVE else 200)
+
+
 async def unload(request):
     """Free the GPU for another program while idle; the next job reloads its models."""
     worker = request.app["worker"]
@@ -205,7 +272,12 @@ async def dictate(request):
             else "voice input is only available when the queue is idle"
         )
         return web.json_response({"error": message}, status=409)
+    try:
+        check_models(request, mode="asr", audio_model="qwen3_asr")
+    except ModelRequired as exc:
+        return model_required(exc)
     form = await request.post()
+    require_inference_environment(request)
     upload = form.get("audio") if isinstance(form.get("audio"), web.FileField) else form.get("media")
     try:
         language = base_options(form)["language"]

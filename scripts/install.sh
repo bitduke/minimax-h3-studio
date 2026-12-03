@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Prepare a bare GPU machine for MiniMax-H3 Studio: system packages, NVIDIA driver, Python environment,
 # ComfyUI, PyTorch, ComfyUI's requirements, the triton / SageAttention speedups, comfy_kitchen's CUDA
-# backend, the larryvrh node and every model. Run it on the GPU machine itself, or from your own machine
+# backend, the larryvrh node. Model files are optional. Run it on the GPU machine itself, or from your own machine
 # with `./deploy.sh install`, which also deploys the server afterwards.
 #
 #   scripts/install.sh                      install whatever is missing
 #   scripts/install.sh --check              only report what is missing; change nothing
 #   scripts/install.sh --only torch accel   run just these steps
-#   scripts/install.sh --skip models        leave these steps out
+#   scripts/install.sh --with-models        also download the model files
 #   scripts/install.sh -- --skip ref2va --workers 4 --connections 8
 #                                           arguments after -- go to prepare_models.py
 #
@@ -22,7 +22,7 @@ set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(dirname "$HERE")
 
-if [ -f "$ROOT/.env" ]; then
+if [ "${H3_MANAGED_SETUP:-0}" != 1 ] && [ -f "$ROOT/.env" ]; then
   # Keep values that were set explicitly for this run.
   preset=$(env | grep -E '^(H3_|HF_|PIP_)' || true)
   set -a; . "$ROOT/.env"; set +a
@@ -30,16 +30,18 @@ if [ -f "$ROOT/.env" ]; then
 fi
 
 STEPS="system driver python comfyui torch requirements accel kitchen nodes models"
-CHECK=0 ONLY="" SKIP="" MODEL_ARGS=()
+CHECK=0 REPORT=0 WITH_MODELS=0 ONLY="" SKIP="" MODEL_ARGS=()
 usage() { sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; }
 mode=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) CHECK=1 mode="" ;;
+    --report) CHECK=1 REPORT=1 mode="" ;;
+    --with-models) WITH_MODELS=1 mode="" ;;
     --only) mode=only ;;
     --skip) mode=skip ;;
     -h|--help) usage; exit 0 ;;
-    --) shift; MODEL_ARGS=("$@"); break ;;
+    --) shift; WITH_MODELS=1; MODEL_ARGS=("$@"); break ;;
     -*) echo "unknown option $1" >&2; usage >&2; exit 2 ;;
     *)
       case " $STEPS " in *" $1 "*) ;; *) echo "unknown step $1 (steps: $STEPS)" >&2; exit 2 ;; esac
@@ -93,11 +95,15 @@ die() { printf '!! %s\n' "$*" >&2; exit 1; }
 have() { command -v "$1" > /dev/null 2>&1; }
 selected() {
   case " $SKIP " in *" $1 "*) return 1 ;; esac
-  [ -z "$ONLY" ] && return 0
+  if [ -z "$ONLY" ]; then
+    [ "$1" != models ] || [ "$WITH_MODELS" = 1 ]
+    return
+  fi
   case " $ONLY " in *" $1 "*) return 0 ;; esac
   return 1
 }
 apt_install() {
+  [ "${H3_MANAGED_SETUP:-0}" != 1 ] || die "Install the missing system packages on the host: $*"
   have apt-get || die "no apt-get on this system; install these yourself and rerun: $*"
   log "    apt-get install $*"
   # One broken third-party repository makes `apt-get update` fail while the others refresh fine.
@@ -209,7 +215,14 @@ install_python() {
     python3 -c 'import sys; sys.exit(sys.version_info < (3, 10))' || die "the system python3 is older than 3.10; leave H3_PYTHON empty to use conda"
     python3 -c 'import ensurepip, venv' 2> /dev/null || apt_install python3-venv
     log "    creating the venv $venv"
-    python3 -m venv --clear "$venv"
+    if [ "${H3_MANAGED_SETUP:-0}" = 1 ]; then
+      if [ -d "$venv" ] && [ ! -f "$venv/pyvenv.cfg" ] && [ -n "$(ls -A "$venv")" ]; then
+        die "Choose an empty directory or an existing venv; $venv is not a Python environment."
+      fi
+      python3 -m venv "$venv"
+    else
+      python3 -m venv --clear "$venv"
+    fi
     return
   fi
   if [ ! -x "$CONDA_ROOT/bin/conda" ]; then
@@ -283,7 +296,7 @@ from importlib import metadata
 
 unused = ("comfyui-frontend-package", "comfyui-workflow-templates", "comfyui-embedded-docs")
 wrong = []
-for line in open(sys.argv[1]):
+for line in [*open(sys.argv[1]), "aiohttp", "Pillow"]:
     line = line.split("#")[0].split(";")[0].strip()
     m = re.match(r"([A-Za-z0-9_.\-]+)(?:\[[^\]]*\])?\s*(?:==\s*([^\s,]+))?", line)
     if not m or m.group(1).lower().replace("_", "-") in unused:
@@ -300,9 +313,13 @@ if wrong:
     sys.exit(", ".join(wrong))
 EOF
   ) || { WHY="not installed as ComfyUI's requirements.txt asks: $out"; return 1; }
+  [ -x "${PY%/*}/uv" ] || have uv || [ -x "$HOME/.local/bin/uv" ] || {
+    WHY="uv is missing (used by the optional audio tools)"
+    return 1
+  }
 }
 install_requirements() {
-  pip install -r "$COMFYUI/requirements.txt"
+  pip install -r "$COMFYUI/requirements.txt" uv 'aiohttp>=3.10,<4' 'Pillow>=10,<13'
 }
 
 # --- triton and SageAttention ------------------------------------------------
@@ -349,6 +366,7 @@ check_kitchen() {
   fi
 }
 install_cuda_toolkit() {
+  [ "${H3_MANAGED_SETUP:-0}" != 1 ] || die "Install the matching CUDA toolkit on the host before building comfy_kitchen."
   local cuda=$1 id="" version=""
   # shellcheck disable=SC1091
   . /etc/os-release
@@ -474,16 +492,16 @@ TITLE_models="models"
 for name in $STEPS; do
   title=TITLE_$name
   if ! selected "$name"; then
-    log "--  ${!title}: skipped"
+    if [ "$REPORT" = 0 ]; then log "--  ${!title}: skipped"; fi
     continue
   fi
   WHY=""
   if "check_$name"; then
-    log "ok  ${!title}"
+    if [ "$REPORT" = 1 ]; then printf '%s\tready\n' "$name"; else log "ok  ${!title}"; fi
     continue
   fi
   if [ "$CHECK" = 1 ]; then
-    log "!!  ${!title}: $WHY"
+    if [ "$REPORT" = 1 ]; then printf '%s\tmissing\t%s\n' "$name" "${WHY//$'\n'/ }"; else log "!!  ${!title}: $WHY"; fi
     MISSING="$MISSING $name"
     continue
   fi

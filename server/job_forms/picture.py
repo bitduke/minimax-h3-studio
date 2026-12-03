@@ -6,7 +6,7 @@ from image_models import IMAGE_MODELS, picture_size
 from job_uploads import read_image, save_upload
 
 
-def image_fields(form, common, settings):
+def image_fields(form, common, settings, *, check_models=None):
     choice = form.get("image_model") or "moss"
     if choice not in IMAGE_MODELS:
         raise ValueError(f"unknown image model {choice}")
@@ -47,6 +47,8 @@ def image_fields(form, common, settings):
     else:
         raise ValueError(f"unknown aspect ratio {aspect}")
     width, height = picture_size(choice, ratio)
+    if check_models:
+        check_models(mode="t2i", image_model=choice)
     refs = [save_upload(upload, settings.uploads) for upload in uploads]
     return dict(
         mode="i2i" if refs else "t2i",

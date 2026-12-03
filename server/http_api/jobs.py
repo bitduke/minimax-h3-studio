@@ -15,7 +15,9 @@ from model_catalog import (
 )
 from server_settings import HISTORY_KINDS, MAX_SEED
 from job_views import job_view, queue_positions
-from .common import bad_request
+from .environment import require_inference_environment
+from .common import bad_request, check_models, model_required
+from model_provision import ModelRequired
 from job_uploads import read_video, save_upload
 from h3_jobs import ACTIVE
 
@@ -101,10 +103,14 @@ async def upscale_job(request):
     if not source:
         raise web.HTTPNotFound()
     form = await request.post()
+    require_inference_environment(request)
     if source["status"] != "done" or not source["video"]:
         return bad_request("only finished videos can be upscaled")
     try:
         upscaler, target, width, height, seed = upscale_settings(form, source["width"], source["height"])
+        check_models(request, mode="upscale", upscaler=upscaler, preset=target)
+    except ModelRequired as exc:
+        return model_required(exc)
     except ValueError as exc:
         return bad_request(str(exc))
     job = store.create(
@@ -127,6 +133,7 @@ async def upscale_upload(request):
     can upscale a video this machine never made. The file is kept under uploads as the job's input_media."""
     store, settings = request.app["store"], request.app["settings"]
     form = await request.post()
+    require_inference_environment(request)
     try:
         video = read_video(form.get("video"), field="video", min_seconds=0.1)
         if video is None:
@@ -135,6 +142,9 @@ async def upscale_upload(request):
         if seconds > UPSCALE_UPLOAD_MAX_SECONDS:
             raise ValueError(f"video must be at most {UPSCALE_UPLOAD_MAX_SECONDS} s long")
         upscaler, target, width, height, seed = upscale_settings(form, src_width, src_height)
+        check_models(request, mode="upscale", upscaler=upscaler, preset=target)
+    except ModelRequired as exc:
+        return model_required(exc)
     except ValueError as exc:
         return bad_request(str(exc))
     job = store.create(

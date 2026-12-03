@@ -1,11 +1,14 @@
 """Shared submission validation and task-family dispatch."""
 
 from aiohttp import web
+from functools import partial
 import random
 from model_catalog import MUSIC_DURATION_RANGE, RESOLUTIONS
 from server_settings import DURATION_RANGE, MAX_PROMPT, MAX_SEED
 from job_views import job_view, queue_positions
-from .common import bad_request
+from .environment import require_inference_environment
+from .common import bad_request, check_models, model_required
+from model_provision import ModelRequired
 
 
 from job_forms.video import video_fields
@@ -78,9 +81,15 @@ def common_fields(form):
 async def create_job(request):
     store, worker = request.app["store"], request.app["worker"]
     form = await request.post()
+    require_inference_environment(request)
     try:
         kind, common = common_fields(form)
-        fields = BUILDERS[kind](form, common, request.app["settings"])
+        options = {}
+        if request.app["models"] is not None and kind != "llm":
+            options["check_models"] = partial(check_models, request)
+        fields = BUILDERS[kind](form, common, request.app["settings"], **options)
+    except ModelRequired as exc:
+        return model_required(exc)
     except ValueError as exc:
         return bad_request(str(exc))
     job = store.create(**fields)

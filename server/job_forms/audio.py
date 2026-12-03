@@ -102,7 +102,7 @@ def reject_other_inputs(form):
         )
 
 
-def speech_fields(form, common, settings):
+def speech_fields(form, common, settings, *, check_models=None):
     reject_other_inputs(form)
     model = form.get("audio_model") or "qwen3_tts"
     if model not in SPEECH_MODELS:
@@ -142,6 +142,8 @@ def speech_fields(form, common, settings):
         media_upload(upload, max_seconds=30)
     elif isinstance(upload, web.FileField):
         raise ValueError("Reference audio is only used in Clone mode")
+    if check_models:
+        check_models(mode="tts", audio_model=model, audio_options=options)
     name = save_media(upload, settings.uploads) if mode == "clone" else None
     return dict(
         mode="tts",
@@ -154,7 +156,7 @@ def speech_fields(form, common, settings):
     )
 
 
-def asr_fields(form, common, settings):
+def asr_fields(form, common, settings, *, check_models=None):
     reject_other_inputs(form)
     model = form.get("audio_model") or "qwen3_asr"
     if model not in ASR_MODELS:
@@ -165,6 +167,8 @@ def asr_fields(form, common, settings):
     options = {**base_options(form), "timestamps": timestamps}
     upload = form.get("media")
     duration = media_upload(upload, max_seconds=7200)
+    if check_models:
+        check_models(mode="asr", audio_model=model)
     name = save_media(upload, settings.uploads)
     return dict(
         mode="asr",

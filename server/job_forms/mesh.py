@@ -6,7 +6,7 @@ from aiohttp import web
 from job_uploads import read_image, save_upload
 
 
-def mesh_fields(form, common, settings):
+def mesh_fields(form, common, settings, *, check_models=None):
     prompt, seed = common["prompt"], common["seed"]
     first = read_image("image", form.get("image"))
     last = read_image("last_image", form.get("last_image"))
@@ -31,6 +31,8 @@ def mesh_fields(form, common, settings):
     remove_background = str(form.get("remove_background", "true")).lower()
     if remove_background not in ("true", "false"):
         raise ValueError("remove_background must be true or false")
+    if check_models:
+        check_models(mode="i23d")
     image_name = save_upload(first, settings.uploads)
     return dict(
         mode="i23d",

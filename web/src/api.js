@@ -1,13 +1,42 @@
-async function request(method, url, body) {
-  const res = await fetch(url, { method, body })
+import { shallowRef } from 'vue'
+
+export const modelRequirement = shallowRef(null)
+export const navigateToModels = Symbol('navigateToModels')
+
+async function request(method, url, body, headers) {
+  const res = await fetch(url, { method, body, headers })
   const data = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(data.error || `${res.status} ${res.statusText}`)
+  if (!res.ok) {
+    const error = new Error(data.error || `${res.status} ${res.statusText}`)
+    if (data.model_id) {
+      error.modelsUrl = data.models_url
+      modelRequirement.value = { message: error.message, url: error.modelsUrl }
+    }
+    throw error
+  }
   return data
+}
+
+function environmentHeaders(key, json = false) {
+  return {
+    ...(key && { 'X-Studio-Setup-Key': key }),
+    ...(json && { 'Content-Type': 'application/json' }),
+  }
 }
 
 export const api = {
   health: () => request('GET', '/api/health'),
   presets: () => request('GET', '/api/presets'),
+  environment: (key, check = false) => request('GET', check ? '/api/environment?check=1' : '/api/environment',
+    undefined, environmentHeaders(key)),
+  saveEnvironment: (key, settings) => request('POST', '/api/environment/configuration',
+    JSON.stringify(settings), environmentHeaders(key, true)),
+  installEnvironment: (key, target, source) => request('POST', `/api/environment/install/${encodeURIComponent(target)}`,
+    JSON.stringify({ source }), environmentHeaders(key, true)),
+  models: (source) => request('GET', `/api/models?source=${encodeURIComponent(source)}&storage=1`),
+  model: (id) => request('GET', `/api/models/${encodeURIComponent(id)}`),
+  pauseModel: (id, source) => request('POST', `/api/models/${encodeURIComponent(id)}/pause?source=${encodeURIComponent(source)}`),
+  prepareModel: (id, source) => request('POST', `/api/models/${encodeURIComponent(id)}/prepare?source=${encodeURIComponent(source)}`),
   job: (id) => request('GET', `/api/jobs/${id}`),
   // One page of jobs, newest first, plus the total from X-Total-Count.
   jobs: async (limit, offset = 0, kind = '', imageModel = '', audioModel = '', before = null) => {

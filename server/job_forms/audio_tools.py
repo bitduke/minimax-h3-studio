@@ -41,8 +41,11 @@ def name_of(upload):
     return (upload.filename or "Audio").replace("\\", "/").rsplit("/", 1)[-1][:240]
 
 
-def cover_fields(form, common, settings):
-    require_model(settings, SOULX)
+def cover_fields(form, common, settings, *, check_models=None):
+    if check_models:
+        check_models(mode="cover")
+    else:
+        require_model(settings, SOULX)
     source_type = form.get("source_type") or "mix"
     if source_type not in ("mix", "vocals"):
         raise ValueError("Choose a full mix or isolated vocals")
@@ -86,8 +89,11 @@ def cover_fields(form, common, settings):
     }
 
 
-def edit_fields(form, common, settings):
-    require_model(settings, AUK)
+def edit_fields(form, common, settings, *, check_models=None):
+    if check_models:
+        check_models(mode="audio_edit")
+    else:
+        require_model(settings, AUK)
     task = form.get("edit_task") or "lyrics"
     if task not in EDIT_TASKS:
         raise ValueError("Unknown AuK editing task")

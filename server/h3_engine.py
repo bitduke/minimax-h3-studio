@@ -17,7 +17,7 @@ from audio_runtime import AudioCppPool
 from audio_catalog import native_id as audio_native_id
 from pipelines import audio_cpp, audio_tools, llm
 from llm_runtime import StrataServer
-from model_catalog import AUDIO_VAE, CLIP, DEFAULT_LORAS, LORAS, VIDEO_VAE, unet_file
+from model_catalog import AUDIO_VAE, CLIP, LORAS, VIDEO_VAE, unet_file
 from pipelines import video, picture, music, relayvsr, pixal, media
 
 
@@ -30,6 +30,7 @@ class H3Engine:
         self.family = None
         self.unet = None
         self.base = None
+        self.clip = self.vae = self.audio_vae = None
         self._moss = None
         self._picture_model = self._picture_models = None
         self._music = None
@@ -49,7 +50,7 @@ class H3Engine:
         bootstrap_comfy(self.comfyui_path, self.comfy_argv)
 
     def load(self):
-        """Create the model objects. Call from the thread that will run generate()."""
+        """Initialize the runtime without requiring any downloaded checkpoints."""
         import nodes
         import comfy.model_management
         import comfy.utils
@@ -88,12 +89,16 @@ class H3Engine:
         }
         self.Types = Types
 
-        self.clip = nodes.CLIPLoader().load_clip(CLIP, "minimax", "default")[0]
-        self.vae = nodes.VAELoader().load_vae(VIDEO_VAE)[0]
-        self.audio_vae = nodes.VAELoader().load_vae(AUDIO_VAE)[0]
         self._samplers = {}
         self._turbo = None
-        self._use_base(DEFAULT_LORAS["fl2va"]["544p"])
+
+    def _load_video_components(self):
+        if self.clip is None:
+            self.clip = self.nodes.CLIPLoader().load_clip(CLIP, "minimax", "default")[0]
+        if self.vae is None:
+            self.vae = self.nodes.VAELoader().load_vae(VIDEO_VAE)[0]
+        if self.audio_vae is None:
+            self.audio_vae = self.nodes.VAELoader().load_vae(AUDIO_VAE)[0]
 
     def _prepare_task(self, task):
         self._cancel = False
@@ -125,9 +130,6 @@ class H3Engine:
         self.base = self.nodes.UNETLoader().load_unet(unet, "default")[0]
         self.unet = unet
         self.family = LORAS[lora]["family"]
-        for key in DEFAULT_LORAS[self.family].values():
-            if unet_file(key) == unet:
-                self._lora_model(key)
         return True
 
     def unload(self):

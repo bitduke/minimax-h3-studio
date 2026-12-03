@@ -13,12 +13,35 @@ curl --fail-with-body "$STUDIO_URL/api/presets"
 
 - Create jobs with `POST /api/jobs` and a form body. File uploads require `multipart/form-data`; the examples use `curl -F`.
 - A successful submission returns HTTP **201** and a job object. This means the job was recorded/queued, not that inference finished. All models share one queue, and only one job runs at a time.
+- A missing model returns HTTP **409** with `error`, `model_id` and `models_url`. No job is created. Download the model from `/models` or the model API, then submit again.
 - Poll `GET /api/jobs/{id}` until the status is `done`, `failed` or `canceled`. Cold model loads can take time; avoid submitting duplicate jobs.
 - Returned file URLs usually begin with `/files/` and are relative to the service root. Prefix them with `STUDIO_URL` when downloading.
 - The service currently has no built-in authentication or API key validation. Configure access control at the deployment entry point if needed. Model repository tokens are not Studio authentication parameters.
 - The maximum request body is **256 MiB**, including files and multipart overhead. Leave room for that overhead when sizing uploads.
 - File fields accept uploaded bytes, not server-local paths or URLs. To reuse a generated result, download it and upload it to the next job.
 - Use `--form-string` for text to prevent curl from interpreting prompts starting with `@` or `<` as file inputs.
+
+### Environment
+
+- `GET /api/environment` reports effective configuration, host checks, and runtime installation status. Use `?check=1` to refresh the checks.
+- `POST /api/environment/configuration` applies the editable configuration object returned by the status endpoint and restarts the server when idle.
+- `POST /api/environment/install/{target}` starts a supported setup action. The body is a JSON object and may specify a Hugging Face `source`. Install audio.cpp separately with target `audio-cpp-runtime`.
+- Setup mutations require loopback access or HTTPS with the `X-Studio-Setup-Key` header. Inference submissions return **503** with `environment_url` while required setup is incomplete.
+
+### Model downloads
+
+| Endpoint | Behavior |
+|---|---|
+| `GET /api/models` | List available model options and dependency state. |
+| `GET /api/models/{id}` | Read one option. |
+| `POST /api/models/{id}/prepare` | Queue the download or resume it from disk. |
+| `POST /api/models/{id}/pause` | Stop an active or queued download and keep its partial files. |
+
+For inventory metadata and downloads, pass `?source=hf-mirror` (the default) or `?source=huggingface` to use the official site. A download keeps its source until it completes or pauses.
+
+Pass `storage=1` to wrap the inventory in a `models` list and return a `storage` object. `installed_bytes` and `partial_bytes` count allocated disk space for unique catalog model files and partial downloads. Runtime packages are separate.
+
+Each option reports a `status`, a `files` list with server-local `location`, `download_url` for the selected source, byte `size` (nullable), `downloaded`, and `ready`, plus a runtime path where applicable. Downloads and inference use separate queues.
 
 ### Supported tasks and models
 

@@ -8,7 +8,7 @@
 #                        (extra arguments go to scripts/prepare_models.py, e.g. --skip ref2va)
 #   ./deploy.sh audio-tools  install standalone song cover and AuK runtimes without restarting
 #   ./deploy.sh install  set up a bare GPU machine with scripts/install.sh (NVIDIA driver, conda env,
-#                        ComfyUI, PyTorch, models; rerun to resume), then deploy frontend + server.
+#                        ComfyUI and PyTorch; weights are optional), then deploy frontend + server.
 #                        Extra arguments go to install.sh: --check only reports what is missing.
 #
 # Settings come from .env (see .env.example); variables already set in the
@@ -71,16 +71,19 @@ render_unit() {
   # Unset means the default flags; set-but-empty means none.
   local comfy_args=${H3_COMFY_ARGS-"--enable-triton-backend --use-sage-attention"}
   if [ -n "${H3_PYTHON:-}" ]; then
-    activate="" python=$H3_PYTHON
-  else
-    activate="source ${H3_CONDA_SH:-$service_home/miniconda3/etc/profile.d/conda.sh} && conda activate ${H3_CONDA_ENV:-comfyui} && "
+    activate="" python=$(printf %q "$H3_PYTHON")
+  elif [ -n "${H3_COMFYUI:-}" ]; then
+    activate="source $(printf %q "${H3_CONDA_SH:-$service_home/miniconda3/etc/profile.d/conda.sh}") && conda activate $(printf %q "${H3_CONDA_ENV:-comfyui}") && "
     python=python
+  else
+    activate="" python=$(printf %q "$REMOTE/.studio/bootstrap/bin/python")
   fi
   unit=$(<server/h3-server.service.in)
   unit=${unit//@USER@/$user}
   unit=${unit//@DIR@/$REMOTE}
   unit=${unit//@DATA@/$DATA}
-  unit=${unit//@COMFYUI@/$H3_COMFYUI}
+  unit=${unit//@COMFYUI@/${H3_COMFYUI:-}}
+  unit=${unit//@CONFIGURED_PYTHON@/${H3_PYTHON:-}}
   unit=${unit//@AUDIOCPP_DIR@/${H3_AUDIOCPP_DIR:-}}
   unit=${unit//@AUDIOCPP_PORT@/${H3_AUDIOCPP_PORT:-8191}}
   unit=${unit//@AUDIOCPP_THREADS@/${H3_AUDIOCPP_THREADS:-8}}
@@ -104,11 +107,21 @@ render_unit() {
   printf '%s\n' "$unit"
 }
 
+render_download_environment() {
+  local key value
+  for key in HF_TOKEN PIP_INDEX_URL; do
+    value=${!key:-}
+    [ -n "$value" ] || continue
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    printf '%s="%s"\n' "$key" "$value"
+  done
+}
+
 deploy_server() {
-  need H3_COMFYUI
   local status
   status=$(health)
-  if [ -n "$status" ] && [ "${FORCE:-0}" != 1 ] && echo "$status" | grep -qE '"running": "[0-9a-f]+"|"queued": [1-9]'; then
+  if [ -n "$status" ] && [ "${FORCE:-0}" != 1 ] && echo "$status" | grep -qE '"running": "[0-9a-f]+"|"queued": [1-9]|"dictating": true|"environment_busy": true|"model_download_active": true'; then
     echo "!! jobs are running or queued: $status" >&2
     echo "!! a restart would drop them; rerun with FORCE=1 to restart anyway" >&2
     exit 1
@@ -117,7 +130,14 @@ deploy_server() {
   remote "mkdir -p '$REMOTE/server' '$REMOTE/comfy_launcher' '$DATA'"
   rsync -az --delete --exclude __pycache__ --exclude .DS_Store server/ "$HOST:$REMOTE/server/"
   rsync -az comfy_launcher/run_h3.py "$HOST:$REMOTE/comfy_launcher/"
-  rsync -az --delete --exclude .DS_Store scripts/ "$HOST:$REMOTE/scripts/"
+  rsync -az --delete --exclude __pycache__ --exclude .DS_Store scripts/ "$HOST:$REMOTE/scripts/"
+  render_download_environment | remote "umask 077 && cd '$REMOTE' &&
+    tmp=\$(mktemp .model-download.env.XXXXXXXX) &&
+    cat > \"\$tmp\" && mv -f \"\$tmp\" .model-download.env"
+  if [ -z "${H3_COMFYUI:-}" ] && [ -z "${H3_PYTHON:-}" ]; then
+    echo "==> preparing the lightweight Setup environment"
+    remote "bash '$REMOTE/scripts/bootstrap.sh' --prepare-only"
+  fi
   echo "==> installing systemd unit $SERVICE and restarting"
   render_unit | remote "sudo tee /etc/systemd/system/$SERVICE.service > /dev/null \
     && sudo systemctl daemon-reload && sudo systemctl enable --quiet $SERVICE && sudo systemctl restart $SERVICE"
@@ -125,6 +145,7 @@ deploy_server() {
   for _ in $(seq 1 90); do
     status=$(health)
     if echo "$status" | grep -q '"state": "ready"'; then echo "    ready: $status"; return; fi
+    if echo "$status" | grep -q '"setup_required": true'; then echo "    Studio Environment is ready for setup at /environment"; return; fi
     if echo "$status" | grep -q '"state": "error"'; then echo "!! engine failed to load: $status" >&2; exit 1; fi
     sleep 2
   done

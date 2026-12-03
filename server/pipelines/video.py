@@ -38,9 +38,11 @@ def generate(
     engine.mm.interrupt_current_processing(False)
     timings = {}
     family = LORAS[lora]["family"]
-    if engine.unet != unet_file(lora):
+    if engine.clip is None or engine.vae is None or engine.audio_vae is None or engine.unet != unet_file(lora):
         on_progress("loading", 0.0)
         timings["loading"] = time.perf_counter()
+        engine._load_video_components()
+        engine._check()
         engine._use_base(lora)
     model, sigmas, ksampler = engine._lora_model(lora, lora_strength)
     if fixed_sampling(lora):

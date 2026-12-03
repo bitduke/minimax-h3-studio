@@ -1,6 +1,9 @@
 <script setup>
+import { inject } from 'vue'
+import { modelRequirement, navigateToModels } from '../../api'
 import { PhArrowUp, PhShuffle } from '@phosphor-icons/vue'
 import { voiceInputActive } from '../../composables/useVoiceInput'
+const openModels = inject(navigateToModels)
 const seed = defineModel('seed', { default: '' })
 defineProps({ ready: Boolean, submitting: Boolean, canSubmit: Boolean, error: String, label: String, seedVisible: { type: Boolean, default: true } })
 </script>
@@ -20,5 +23,8 @@ defineProps({ ready: Boolean, submitting: Boolean, canSubmit: Boolean, error: St
     </button>
   </div>
   <p v-if="!ready" class="help">The server is still loading models; you can submit once it is ready.</p>
-  <p v-if="error" class="error" role="alert">{{ error }}</p>
+  <p v-if="error" class="error" role="alert">
+    {{ error }}
+    <a v-if="error === modelRequirement?.message" :href="modelRequirement.url" @click="openModels">Open Models</a>
+  </p>
 </template>

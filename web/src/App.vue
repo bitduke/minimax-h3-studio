@@ -1,20 +1,43 @@
 <script setup>
 import { computed, nextTick, onMounted, onUnmounted, provide, ref, watch } from 'vue'
 import { PhCaretLeft, PhCaretRight, PhFilmSlate, PhSlidersHorizontal } from '@phosphor-icons/vue'
-import { api } from './api'
+import { api, navigateToModels } from './api'
 import { useJobHistory } from './composables/useJobHistory'
 import { COMPACT_WORKSPACE, trackSubmission } from './composables/useGeneration'
 import { voiceInputActive, voiceInputContext } from './composables/useVoiceInput'
 import ConfirmDialog from './components/ConfirmDialog.vue'
 import SavePromptDialog from './components/SavePromptDialog.vue'
+import EnvironmentPage from './components/EnvironmentPage.vue'
 import GenerateForm from './components/GenerateForm.vue'
 import JobCard from './components/JobCard.vue'
+import ModelInventory from './components/ModelInventory.vue'
 import ModeNav from './components/ModeNav.vue'
 import TransportControls from './components/TransportControls.vue'
 import { generationModes, historyForMode, initialMode } from './generationModes'
 import Logo from './components/Logo.vue'
 
 const mode = ref(initialMode())
+const location = ref(window.location.pathname + window.location.hash)
+const modelsPage = computed(() => location.value.split('#')[0] === '/models')
+const environmentPage = computed(() => location.value.split('#')[0] === '/environment')
+const utilityPage = computed(() => modelsPage.value || environmentPage.value)
+const selectedModel = computed(() => modelsPage.value ? location.value.split('#')[1] || '' : '')
+
+function syncLocation() {
+  location.value = window.location.pathname + window.location.hash
+}
+
+function navigate(event) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  const target = event.currentTarget.getAttribute('href')
+  if (health.value?.setup_required && target !== '/environment') return
+  if (target !== location.value) window.history.pushState(null, '', target)
+  syncLocation()
+  window.scrollTo(0, 0)
+}
+
+provide(navigateToModels, navigate)
 const history = computed(() => historyForMode(mode.value))
 const toolLabel = computed(() => generationModes.find((item) => item.id === mode.value)?.label)
 const composerScroll = ref(null)
@@ -37,7 +60,13 @@ const queueBusy = computed(() =>
   || pending.value.length > 0
   || !!jobs.value?.some((j) => j.status === 'queued' || j.status === 'running')
 )
-provide(voiceInputContext, { queueBusy, health, offline, ready, refresh })
+watch([() => health.value?.setup_required, environmentPage], ([required, onEnvironment]) => {
+  if (required && !onEnvironment) {
+    window.history.replaceState(null, '', '/environment')
+    syncLocation()
+  }
+})
+provide(voiceInputContext, { queueBusy, health, offline, ready, refresh, workspaceHidden: utilityPage })
 provide(trackSubmission, () => {
   const item = { id: Symbol(), key: historyKey.value }
   pending.value.push(item)
@@ -79,7 +108,8 @@ const status = computed(() => {
   if (offline.value) return { text: 'Server unreachable', tone: 'bad' }
   const h = health.value
   if (!h) return { text: 'Connecting', tone: '' }
-  if (h.state === 'loading') return { text: 'Loading models', tone: 'busy' }
+  if (h.setup_required) return { text: 'Setup required', tone: 'busy' }
+  if (h.state === 'loading') return { text: 'Starting engine', tone: 'busy' }
   if (h.state === 'error') return { text: 'Models failed to load', tone: 'bad' }
   if (h.running) return { text: h.queued ? `Generating, ${h.queued} queued` : 'Generating', tone: 'busy' }
   if (h.dictating) return { text: 'Recognizing speech', tone: 'busy' }
@@ -108,8 +138,14 @@ async function remove(job) {
   forget(job)
 }
 
+const upscaleError = ref(null)
 async function upscaleJob(job, upscaler, target) {
-  created(await api.upscale(job.id, upscaler, target))
+  upscaleError.value = null
+  try {
+    created(await api.upscale(job.id, upscaler, target))
+  } catch (error) {
+    upscaleError.value = { message: error.message, url: error.modelsUrl }
+  }
 }
 
 async function useInComposer(method, job, options) {
@@ -185,6 +221,7 @@ function onVisible() {
 }
 
 onMounted(async () => {
+  window.addEventListener('popstate', syncLocation)
   media.addEventListener('change', resizeWorkspace)
   window.visualViewport?.addEventListener('resize', resizeWorkspace)
   window.visualViewport?.addEventListener('scroll', resizeWorkspace)
@@ -218,6 +255,7 @@ onMounted(async () => {
 onUnmounted(() => {
   cancelAnimationFrame(viewportFrame)
   clearTimeout(focusTimer)
+  window.removeEventListener('popstate', syncLocation)
   media.removeEventListener('change', resizeWorkspace)
   window.visualViewport?.removeEventListener('resize', resizeWorkspace)
   window.visualViewport?.removeEventListener('scroll', resizeWorkspace)
@@ -248,9 +286,11 @@ onUnmounted(() => {
     </div>
   </header>
 
-  <main class="layout">
-    <ModeNav v-model="mode" />
-    <aside class="composer">
+  <main class="layout" :class="{ 'models-layout': utilityPage }">
+    <ModeNav v-model="mode" :models="modelsPage" :environment="environmentPage" :setup-required="health?.setup_required" @navigate="navigate" />
+    <ModelInventory v-if="modelsPage" class="inventory" :selected="selectedModel" />
+    <EnvironmentPage v-if="environmentPage" class="inventory" @ready="refresh" @navigate="navigate" />
+    <aside v-show="!utilityPage" class="composer">
       <div class="composer-tools">
         <span class="composer-tool-name">{{ toolLabel }}</span>
         <button class="btn settings-toggle" type="button" :aria-expanded="settingsOpen" aria-controls="generation-settings" @click="toggleSettings">
@@ -288,8 +328,12 @@ onUnmounted(() => {
       </div>
     </aside>
 
-    <section ref="dailies" class="dailies" :aria-label="`${history.label} history`" @scroll.passive="onHistoryScroll" tabindex="0">
+    <section v-show="!utilityPage" ref="dailies" class="dailies" :aria-label="`${history.label} history`" @scroll.passive="onHistoryScroll" tabindex="0">
       <h1 class="title">{{ history.label }}<span v-if="total" class="count mono">{{ total }}</span></h1>
+      <p v-if="upscaleError" class="error" role="alert">
+        {{ upscaleError.message }}
+        <a v-if="upscaleError.url" :href="upscaleError.url" @click="navigate">Open Models</a>
+      </p>
       <button v-if="canLoadEarlier" class="btn quiet earlier" type="button" :disabled="loadingEarlier" @click="loadEarlier">
         {{ loadingEarlier ? 'Loading earlier results…' : earlierError ? 'Retry loading earlier results' : 'Load earlier results' }}
       </button>
@@ -371,6 +415,7 @@ onUnmounted(() => {
   padding: var(--layout-gutter) max(var(--layout-gutter), var(--safe-right))
     calc(var(--layout-gutter) + var(--safe-bottom)) max(var(--layout-gutter), var(--safe-left));
 }
+.inventory { grid-column: 2 / -1; min-width: 0; }
 .composer {
   background: var(--surface); border-radius: var(--r-card); box-shadow: var(--shadow);
   position: sticky; top: calc(var(--header-height) + 24px);
@@ -430,6 +475,9 @@ onUnmounted(() => {
     align-items: stretch;
   }
   .app-shell.keyboard-open .layout { padding-bottom: 6px; }
+  .models-layout { grid-template-rows: minmax(0, 1fr); }
+  .models-layout .mode-nav { grid-area: 1 / 1; }
+  .inventory { grid-area: 1 / 2; overflow-y: auto; min-height: 0; padding: 0 2px 12px; }
   .mode-nav { grid-area: 1 / 1 / span 2; position: static; min-height: 0; max-height: none; }
   .composer {
     grid-area: 2 / 2; position: static; height: auto;

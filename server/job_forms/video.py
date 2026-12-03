@@ -18,7 +18,7 @@ from model_catalog import (
 from job_uploads import read_image, read_video, read_audio, save_upload
 
 
-def video_fields(form, common, settings):
+def video_fields(form, common, settings, *, check_models=None):
     prompt, resolution, duration, seed = (
         common[k] for k in ("prompt", "resolution", "duration", "seed")
     )
@@ -90,12 +90,6 @@ def video_fields(form, common, settings):
     if steps == LORAS[lora]["steps"] or fixed_sampling(lora):
         steps = None
 
-    image_name = save_upload(first, settings.uploads) if first else None
-    last_name = save_upload(last, settings.uploads) if last else None
-    ref_names = [save_upload(r, settings.uploads) for r in refs]
-    ref_video_names = [save_upload(v, settings.uploads) for v in ref_videos]
-    guide_name = save_upload(guide, settings.uploads) if guide else None
-
     aspect = form.get("aspect_ratio") or "16:9"
     if aspect == "image" and (first or refs or ref_videos):
         w, h = (first or (refs or ref_videos)[0])[2]
@@ -110,11 +104,19 @@ def video_fields(form, common, settings):
         "r2v"
         if family == "ref2va"
         else "fl2v"
-        if last_name
+        if last
         else "i2v"
-        if image_name
+        if first
         else "t2v"
     )
+    if check_models:
+        check_models(mode=mode, lora=lora)
+    image_name = save_upload(first, settings.uploads) if first else None
+    last_name = save_upload(last, settings.uploads) if last else None
+    ref_names = [save_upload(r, settings.uploads) for r in refs]
+    ref_video_names = [save_upload(v, settings.uploads) for v in ref_videos]
+    guide_name = save_upload(guide, settings.uploads) if guide else None
+
     if image_name:
         prompt = with_keyframe_prefix(prompt, duration, last_frame=bool(last_name))
     return dict(

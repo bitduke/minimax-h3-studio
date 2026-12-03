@@ -19,7 +19,7 @@ const instructionKey = computed(() => draft.task === 'timbre' ? 'timbre' : 'inst
 const fieldsReady = computed(() => task.value?.fields.every((key) => (
   key === 'instruction' ? draft[instructionKey.value] : draft[key]
 ).trim()))
-const canSubmit = computed(() => !!(props.ready && props.config?.available && !submitting.value && media.value
+const canSubmit = computed(() => !!(props.ready && (props.config?.available || props.config?.on_demand) && !submitting.value && media.value
   && (isCover.value ? reference.value : fieldsReady.value)))
 const limit = computed(() => props.config?.max_seconds || (isCover.value ? 300 : 15))
 const refLimit = computed(() => props.config?.reference_max_seconds || 15)
@@ -124,7 +124,7 @@ defineExpose({ reuse })
       <span v-if="isCover">{{ draft.sourceType === 'mix' ? 'Stereo mix' : 'Converted vocal' }} · WAV</span>
       <span v-else>Edited audio · WAV</span>
     </FormFooter>
-    <p v-if="config && !config.available" class="help composer-attachment" role="status">This model still needs to be installed on the Studio server.</p>
+    <p v-if="config && !config.available && !config.on_demand" class="help composer-attachment" role="status">This model still needs to be installed on the Studio server.</p>
   </form>
 </template>
 

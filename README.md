@@ -13,7 +13,7 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 - FastVideo's distilled [FastH3](https://huggingface.co/FastVideo/FastVideo-FastH3-Comfy) 8-step checkpoints as a second model group that runs without a LoRA.
 - Weights stay loaded between jobs; jobs run one at a time from a persistent queue.
 - H3 video output is pixel-identical to the official ComfyUI example workflows with the same settings.
-- One script deploys the server and UI to a GPU machine over SSH; another downloads every checkpoint.
+- Deploy the server and UI over SSH, then download the models you use from the Studio sidebar.
 
 On an RTX 4090 a 5-second clip with sound takes about 30–45 s at 544p and 65–70 s at 768p.
 
@@ -110,10 +110,21 @@ Keep `--enable-triton-backend` in `H3_COMFY_ARGS` too. Restart the server afterw
 ```bash
 git clone https://github.com/<you>/minimax-h3-studio && cd minimax-h3-studio
 cp .env.example .env          # then edit it, see Configuration
-./deploy.sh install           # set up the GPU machine from scratch, download the models, deploy and start
+./deploy.sh install           # set up the GPU machine from scratch, deploy and start
 ```
 
-On a machine that already runs ComfyUI, `./deploy.sh models` (download the checkpoints) and `./deploy.sh` (build the UI, install the server, start it) are enough.
+Run `./deploy.sh` to build the UI and start the server. On a fresh host, supply the SSH target and leave `H3_COMFYUI` unset to deploy the lightweight setup server. Open **Environment** to choose an existing ComfyUI checkout and Python executable or let Studio create its own. Then open **Models** to download the models you need.
+
+### Environment
+
+**Environment** (`/environment`) shows storage locations and free space, host tools and GPU driver, the Python and ComfyUI environment, and optional feature runtimes. When the inference environment is missing, Studio opens this page automatically. Use **Check again** after making changes to the host.
+
+- **Configuration** saves server-local paths, the PyPI mirror, and HTTPS options into `.studio/settings.json` by default. Saved fields take precedence over the legacy deployment environment. Existing defaults and models are reused. Changing the data directory selects a different history and output location. Configuration changes restart Studio after active jobs and downloads finish.
+- **Install core runtime** creates the selected Python environment and installs ComfyUI, CUDA PyTorch, the Python dependencies, and the enabled acceleration packages. **Extras** includes the H3 Turbo node and an optional `comfy_kitchen` build when the matching CUDA toolkit is available. Install system packages, the NVIDIA driver, or the CUDA toolkit on the host before continuing if they are missing.
+- **Feature runtimes** can install audio.cpp separately from the GGUF models. It displays installed and running states independently. SoulX and AuK can install their individual environments and checkpoints from the same page.
+- Open Studio on loopback on the GPU host to edit the configuration or install packages. For remote access, use HTTPS and obtain the setup key as the Studio service account via `python3 server/environment_config.py --setup-key` from the installation directory. To enable editing when HTTPS is off, use an SSH port forward to the Studio HTTP listener and open it at `http://127.0.0.1`. The setup key and settings stay on the server.
+
+For a local checkout, build the UI with `npm --prefix web ci` and `npm --prefix web run build`, then start the setup server with `scripts/bootstrap.sh`. The bootstrap needs Python with its venv module. No ComfyUI installation is required to open the page.
 
 ### Setting up a bare machine
 
@@ -126,15 +137,16 @@ On a machine that already runs ComfyUI, `./deploy.sh models` (download the check
 | `python` | the conda env (or the `H3_PYTHON` venv) exists with Python 3.10+ | installs Miniforge at the root `H3_CONDA_SH` points into and creates the env, or creates the venv |
 | `comfyui` | `H3_COMFYUI` is a checkout at `2f894332` or newer | clones ComfyUI at `H3_COMFYUI_REF`. An older checkout is reported, not updated |
 | `torch` | `torch`, `torchvision` and `torchaudio` import and see the GPU | installs `H3_TORCH_SPEC` from `H3_TORCH_INDEX` |
-| `requirements` | everything in ComfyUI's `requirements.txt` is installed at its pinned version | `pip install -r requirements.txt` |
+| `requirements` | the pinned ComfyUI requirements and `uv` are available | `pip install -r requirements.txt uv` |
 | `accel` | `triton` and `sageattention` are installed (only those `H3_COMFY_ARGS` asks for) | `pip install` |
 | `kitchen` | comfy_kitchen's CUDA backend loads and ComfyUI does not switch it off | on a cu12x torch: installs the matching CUDA toolkit from NVIDIA's apt repository, builds comfy_kitchen from source and patches `comfy/quant_ops.py`, as described [above](#comfy_kitchen-on-pytorch-older-than-cu130) |
 | `nodes` | the larryvrh node is in `custom_nodes` | clones it |
-| `models` | every file `prepare_models.py` lists exists | runs `prepare_models.py`, which resumes partial downloads |
+| `models` (opt-in) | every file `prepare_models.py` lists exists | runs `prepare_models.py`, which resumes partial downloads |
 
 ```bash
 ./deploy.sh install --check                  # report what is missing, change nothing
-./deploy.sh install --skip kitchen models    # leave steps out
+./deploy.sh install --skip kitchen           # leave steps out
+./deploy.sh install --with-models            # prepare the full checkpoint set before deploying
 ./deploy.sh install --only torch accel       # run only these steps (no deploy afterwards)
 ./deploy.sh install -- --skip ref2va --workers 4 --connections 8   # arguments after -- go to prepare_models.py
 ```
@@ -153,7 +165,7 @@ PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 
 GitHub clones (ComfyUI, the larryvrh node, comfy_kitchen's source) and the audio.cpp runtime still come from `H3_GITHUB`; the clones are made without history to keep them small.
 
-Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. The `kitchen` step is the only one that is optional: without it everything runs on triton, 17-48% slower. Strata for LLM batches is not installed.
+Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. Skipping the `kitchen` step uses the Triton backend and is 17–48% slower. Strata for LLM batches is not installed.
 
 Open `http://<gpu-host>:8190`. The first start loads the text encoder and VAEs; the UI shows when the server is ready.
 
@@ -165,17 +177,18 @@ The compact workspace keeps the tools on the left and the composer below the res
 
 ## Configuration
 
-Everything machine-specific lives in `.env` (git-ignored; never commit it). `.env.example` lists the common settings; the table below documents all supported overrides. Variables already set in your shell take precedence over `.env`.
+Use **Environment** for Studio's saved configuration. The deployment scripts also accept `.env` (git-ignored) for the SSH target, service settings, and installation defaults. Variables already set in your shell take precedence over `.env` for the scripts. Explicit settings saved in Studio take precedence over the corresponding server environment variables.
 
 | Variable | Required | Default | Meaning |
 |---|---|---|---|
 | `H3_DEPLOY_HOST` | yes | | SSH target of the GPU machine, e.g. `me@gpu-host` |
-| `H3_COMFYUI` | yes | | ComfyUI checkout on the GPU machine |
+| `H3_COMFYUI` | | configured in Environment | Existing ComfyUI checkout or initial default |
 | `H3_CONDA_ENV` | | `comfyui` | Conda env that runs ComfyUI |
 | `H3_CONDA_SH` | | `~/miniconda3/etc/profile.d/conda.sh` | conda init script to source |
 | `H3_PYTHON` | | | Absolute path of a Python interpreter (venv); overrides the conda settings |
 | `H3_DEPLOY_DIR` | | `~/minimax-h3-studio` | Install directory on the GPU machine (code and UI) |
 | `H3_DATA_DIR` | | `$H3_DEPLOY_DIR/data` | Data directory on the GPU machine (`jobs.db` and all generated files); put it on a large disk |
+| `H3_STATE_DIR` | | `$H3_DEPLOY_DIR/.studio` | Optional server-side location for Environment settings and the setup key. Set it in the launcher environment |
 | `H3_SERVICE_USER` | | SSH user | User the service runs as |
 | `H3_SERVICE` | | `h3-server` | systemd unit name |
 | `H3_HOST` / `H3_PORT` | | `0.0.0.0` / `8190` | Address the server listens on |
@@ -211,7 +224,11 @@ Everything machine-specific lives in `.env` (git-ignored; never commit it). `.en
 
 ## Models
 
-`./deploy.sh models` runs `scripts/prepare_models.py` on the GPU machine. It downloads exactly what the server is configured to use (the list comes from `server/model_catalog.py`, `server/image_models.py` and `server/audio_catalog.py`), skips files that already exist and resumes interrupted downloads. You can also run it directly on the GPU machine; it needs only Python's standard library:
+The standalone **Models** page (`/models`) lists the files each feature needs, their paths on the GPU host, sizes, and download progress. Choose **Download** to start a background transfer, **Pause** to keep the partial files, or **Resume** / **Retry** to continue. Shared checkpoints are reused. The page fetches remote size metadata if it is not already known. A missing size is shown as a dash.
+
+Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` and `PIP_INDEX_URL` configured at deployment. The batch CLI also accepts `HF_ENDPOINT` and `H3_MODEL_SOURCE`. Strata uses the checkpoint configured in its own runtime.
+
+For batch preparation, `./deploy.sh models` runs `scripts/prepare_models.py` on the GPU machine. It downloads exactly what the server is configured to use (the list comes from `server/model_catalog.py`, `server/image_models.py` and `server/audio_catalog.py`), skips files that already exist and resumes interrupted downloads. You can also run it directly on the GPU machine; it needs only Python's standard library:
 
 ```bash
 python3 scripts/prepare_models.py --comfyui /path/to/ComfyUI
@@ -334,7 +351,7 @@ Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base;
 
 **Cover song** changes the lead singer's timbre using SoulX-Singer-SVC. Upload a song up to five minutes long and a reference with 2–15 seconds of solo singing. Full-song mode uses Mel-Band RoFormer to extract the lead and mixes the converted vocal into the stereo backing track at the original key and duration. Isolated-vocals mode returns a mono vocal WAV. **Edit audio** uses AuK-Flash for short clips up to 15 seconds. It can replace lyrics in solo singing, change spoken timbre from a description, extract singing, clean up speech, or apply a custom instruction. Both histories can play the original and the result and download WAV files.
 
-Run `./deploy.sh audio-tools` to install the two optional CUDA 12.8 Python environments and pinned weights. The GPU host needs Python 3.10–3.12, `uv`, Git, FFmpeg, and access to PyPI, the PyTorch wheel index, GitHub and Hugging Face (or `HF_ENDPOINT`). Use `--only soulx-singer-svc` or `--only auk-flash` to prepare one tool, or `--check` to verify the installation. Run `python3 scripts/prepare_audio_tools.py --root /path/to/audio_tools` to prepare them directly on the GPU host. The forms enable submission after the corresponding runtime is present. Each job owns a subprocess and shares the Studio GPU queue. AuK-Flash uses CPU offload and checks for 19 GiB of available GPU memory after offloading existing models.
+On **Models**, download **SoulX-Singer-SVC** or **AuK-Flash** to install its pinned weights and CUDA 12.8 Python environment. `./deploy.sh audio-tools` provides the command-line installation. The GPU host needs Python 3.10–3.12, `uv`, Git, FFmpeg, and access to PyPI, the PyTorch wheel index, GitHub and Hugging Face (or `HF_ENDPOINT`). Use `--only soulx-singer-svc` or `--only auk-flash` to prepare one tool, or `--check` to verify the installation. Run `python3 scripts/prepare_audio_tools.py --root /path/to/audio_tools` to prepare them directly on the GPU host. Each job owns a subprocess and shares the Studio GPU queue. AuK-Flash uses CPU offload and checks for 19 GiB of available GPU memory after offloading existing models.
 
 The public API and form fields are described in [Song covers and audio editing](doc/api.md#song-covers-and-audio-editing).
 
@@ -486,7 +503,7 @@ On the GPU machine:
 - Data: `$H3_DATA_DIR` (default `$H3_DEPLOY_DIR/data/`: `jobs.db`, `videos/`, `pictures/`, `music/`, `thumbs/`, `uploads/`)
 - Stop / start: `sudo systemctl stop h3-server` / `sudo systemctl start h3-server`
 
-Running without the deploy script: build the UI (`cd web && npm install && npm run build`), copy the repo to the GPU machine and, inside the ComfyUI Python environment, run `H3_COMFYUI=/path/to/ComfyUI H3_WEB_DIST=web/dist python server/app.py`.
+Running without the deploy script: build the UI (`cd web && npm install && npm run build`), copy the repo to the GPU machine and, inside the ComfyUI Python environment, run `H3_COMFYUI=/path/to/ComfyUI H3_WEB_DIST=web/dist python server/launch.py`.
 
 ## HTTP API
 

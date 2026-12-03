@@ -8,8 +8,7 @@ from audio_catalog import RUNTIME_NAME, RUNTIME_SHA256
 from model_download import verify_checksum
 
 
-def install_runtime(root):
-    archive = root / "packages" / RUNTIME_NAME
+def runtime_installed(root):
     target = root / "runtime"
     marker = target / ".studio-runtime.json"
     if marker.exists():
@@ -21,9 +20,17 @@ def install_runtime(root):
                 and executable.is_relative_to(target.resolve())
                 and executable.is_file()
             ):
-                return
-        except (ValueError, KeyError):
+                return True
+        except (OSError, TypeError, ValueError, KeyError):
             pass
+    return False
+
+
+def install_runtime(root):
+    if runtime_installed(root):
+        return
+    archive = root / "packages" / RUNTIME_NAME
+    target = root / "runtime"
     verify_checksum(archive, RUNTIME_SHA256)
     temp = root / "runtime.new"
     if temp.exists():
