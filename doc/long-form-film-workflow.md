@@ -115,11 +115,11 @@ Use the listed model for each task whenever the user has neither specified a mod
 
 Use **R2V** when a character or scene must stay consistent across clips or episodes. Include approved references for the location and **every character still in the scene, including silent characters**. Start from their established positions, posture, and action. When the dialogue moves to another speaker, keep the previous speaker in place unless the story calls for a movement or exit. Match `<Subject N>` to its `<Picture N>` in upload order.
 
-Check cast and blocking on both sides of every join. Regenerate a take if someone who should remain in view disappears or changes position without a planned movement. [Planning clip joins](directing-workflow.md#design-the-joins-before-rendering)
+Check cast and blocking on both sides of every join. Regenerate a take if someone who should remain in view disappears or changes position without a planned movement. [Planning clip joins](h3-video-directing-guide.md#join-separate-generations)
 
 R2V accepts up to **six reference images per job**. When more are needed, plan a story beat that changes who is present or use a clear group image that identifies every person it covers. Keep the cast complete in every continuing scene. [Studio video parameters](api.md#parameters)
 
-Have the video model generate the dialogue and narration along with each shot. Put the exact lines in the intended language and repeat each speaker's core voice description across shots and episodes. Use the prompt format for the chosen generation mode. [MiniMax-H3 prompt design](directing-workflow.md#6-h3-prompt-design-self-contained-official-format-and-project-template)
+Have the video model generate the dialogue and narration along with each shot. Put the exact lines in the intended language and repeat each speaker's core voice description across shots and episodes. Use the prompt format for the chosen generation mode. [H3 prompt formats and examples](h3-video-directing-guide.md#h3-prompt-formats)
 
 ## Assemble and finish the film
 

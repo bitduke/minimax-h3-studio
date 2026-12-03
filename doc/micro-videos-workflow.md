@@ -54,6 +54,12 @@ Read the supplied document and user requirements together. Use them to define th
 
 Create `outputs/micro-videos-<project-name>/` and write its project introduction in `00_project.md` before submitting jobs. Produce the videos requested in the brief. Give each clip a setup, an action, and a payoff that fit within 5–15 seconds. Write `prompt.md` before generation, including the exact prompt and any ordered image references. Use the shared API settings and prompt conventions for text-to-video, image-to-video, and reference-to-video. Default to `larryvrh-v4-sparse` for text-to-video and image-to-video, and `pika-flex-ref2va-sparse-all` for reference-to-video, subject to the user's model choice. [Studio API](api.md) and [Directing workflow](directing-workflow.md).
 
+Use the storytelling guide to plan a readable first action and a payoff that fits a single clip. [Short Video Storytelling](short-video-storytelling.md)
+
+## Niches
+
+- [Swimwear Portraits (泳装写真)](micro-videos-niches/swimwear-portraits.md)
+
 ## Continue from an existing project and a document
 
 Read the supplied document and the designated `outputs/micro-videos-<project-name>/00_project.md`. Inspect the existing video directories, prompts, transcripts, and final clips before proposing or generating new ideas. Use them to identify covered topics, established creative choices, and unfinished work relevant to the request.

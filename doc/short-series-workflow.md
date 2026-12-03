@@ -69,7 +69,7 @@ Shared character and scene cards are optional. Keep each card's selected image t
 
 Read the supplied document together with the user's requirements. Use them to choose the series theme, orientation, dialogue language, number of episodes, target episode lengths, and any requested subtitle languages. Create the project directory and write `00_project.md`.
 
-For each requested episode, write its complete story and ordered shot list in `00_episode.md` before generating. Give the story its own setup, development, and payoff. Plan shots of about 5–15 seconds each, then produce and finish the episode in its numbered directory.
+For each requested episode, write its complete story and ordered shot list in `00_episode.md` before generating. Give the story its own setup, development, and payoff. Plan shots of about 5–15 seconds each, then produce and finish the episode in its numbered directory. [Short Video Storytelling](short-video-storytelling.md)
 
 ## Continue from an existing series and a document
 
@@ -89,17 +89,13 @@ Use the listed model for each task whenever the user has neither specified a mod
 
 ## MiniMax-H3 video prompts
 
-Follow the shared H3 prompt rules for shot description, dialogue, and sound. Use the example that matches the generation mode. [H3 prompt design](directing-workflow.md#6-h3-prompt-design-self-contained-official-format-and-project-template)
-
-- **Text to video** uses a self-contained description of the action, camera, and sound. [Text-to-video example](api.md#text-to-video)
-- **Image to video** starts from what the chosen frame actually shows and describes how the shot unfolds. [First-frame prompt template](directing-workflow.md#fast-mode-prompt-layout)
-- **Reference to video** uses the six-section format and keeps subject tags matched to the uploaded references. [Reference prompt template](directing-workflow.md#official-format-essentials-reference-mode)
+Use the shared example for the generation mode and carry the approved blocking, dialogue, and sound into each prompt. [H3 prompt formats and examples](h3-video-directing-guide.md#h3-prompt-formats)
 
 ### Continuity across clips
 
 Use **reference-to-video (R2V)** whenever character or scene consistency must carry across multiple generated clips. Attach references for the location and **every character still in the scene, including silent characters**. In the next prompt, repeat each character's position, posture, and action as the scene continues. Reuse the approved images and match each `<Subject N>` to its actual `<Picture N>` in upload order.
 
-Compare the last frame of the outgoing clip with the start of the incoming clip. Regenerate a take if a character who should be visible disappears or their blocking changes without a planned movement. [Planning clip joins](directing-workflow.md#design-the-joins-before-rendering)
+Compare the last frame of the outgoing clip with the start of the incoming clip. Regenerate a take if a character who should be visible disappears or their blocking changes without a planned movement. [Planning clip joins](h3-video-directing-guide.md#join-separate-generations)
 
 Studio accepts up to **six reference images per R2V job**. When more are needed, plan a story beat that changes who is present or use a clear group image that identifies every person it covers. Keep the cast complete in every continuing scene. [Studio video parameters](api.md#parameters)
 

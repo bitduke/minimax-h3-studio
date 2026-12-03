@@ -85,7 +85,7 @@ Despite its name, `lora` also selects FastH3 base models that do not use a LoRA.
 | `fasth3-v2` | Text, first frame, first + last frame | `544p` / `768p` | 8 | Fixed sampler / steps |
 | `fasth3-omniref` | Reference images/videos, or no references | `544p` / `768p` | 8 | Fixed sampler / steps |
 
-When `lora` is omitted, ordinary video jobs default to `larryvrh-v4-sparse`. Jobs with reference images/videos default to OmniRef.
+When `lora` is omitted, ordinary video jobs default to `larryvrh-v4-sparse` and jobs with reference images or videos default to `pika-flex-ref2va-sparse-all`.
 
 ### Parameters
 
@@ -107,50 +107,38 @@ When `lora` is omitted, ordinary video jobs default to `larryvrh-v4-sparse`. Job
 
 ### Text to video
 
+Save the shared prompt example as `prompt.txt`, or use your own text in the same format. [H3 text-to-video prompt](h3-video-directing-guide.md#text-to-video-t2v)
+
 ```bash
 curl --fail-with-body "$STUDIO_URL/api/jobs" \
-  -F kind=video -F resolution=768p -F duration=10 -F aspect_ratio=16:9 \
-  -F lora=fasth3-v2 -F seed=42 \
-  --form-string 'prompt=A red panda walks through a sunlit meadow. Wide shot, then a gentle close-up. Birds and soft instrumental music.'
+  -F kind=video -F resolution=768p -F duration=5 -F aspect_ratio=16:9 \
+  -F lora=larryvrh-v4-sparse -F seed=42 -F 'prompt=<prompt.txt'
 ```
 
 ### First frame / first + last frame
 
+Save the example for the chosen mode as `prompt.txt` and match `duration` to it. [H3 first-frame prompt](h3-video-directing-guide.md#first-frame-i2v) · [H3 first- and last-frame prompt](h3-video-directing-guide.md#first-and-last-frames-fl2v)
+
 ```bash
 curl --fail-with-body "$STUDIO_URL/api/jobs" \
-  -F kind=video -F resolution=768p -F duration=5 -F aspect_ratio=image \
-  -F lora=larryvrh-v4-sparse -F 'image=@first.png' \
-  --form-string 'prompt=<Picture 1> The character looks up and smiles, with a slow camera push-in.'
+  -F kind=video -F resolution=768p -F duration=10 -F aspect_ratio=image \
+  -F lora=larryvrh-v4-sparse -F 'image=@first.png' -F 'prompt=<prompt.txt'
 
-# For first + last frame mode, also add -F 'last_image=@last.png'.
+# To use the shared first-and-last-frame example, set duration=5 and add -F 'last_image=@last.png'.
 ```
-
-`<Picture 1>` refers to the first frame and `<Picture 2>` to the last frame. The server adds required keyframe prefixes when they are missing.
 
 ### Reference images / videos
 
+Save the shared example as `prompt.txt` and upload the files in the order described there. [H3 full-reference prompt](h3-video-directing-guide.md#full-reference-r2v)
+
 ```bash
 curl --fail-with-body "$STUDIO_URL/api/jobs" \
-  -F kind=video -F lora=fasth3-omniref \
+  -F kind=video -F lora=pika-flex-ref2va-sparse-all \
   -F resolution=768p -F duration=10 -F aspect_ratio=16:9 \
-  -F 'ref_image=@character.png' \
-  --form-string 'prompt=subject_definitions:
-<Subject 1> is the adult woman in <Picture 1>.
-summary:
-<Subject 1> strolls beneath cherry trees. Start with a wide shot, then cut to a close-up as she smiles beside a blossom.
-retention_analysis:
-Keep her facial features, hairstyle and outfit consistent with <Picture 1>.
-detailed_description:
-Soft spring light, falling petals, natural movement.
-overall_soundscape:
-A gentle breeze and birds, no dialogue.
-non_diegetic_music:
-Quiet instrumental music.'
+  -F 'ref_image=@character.png' -F 'ref_image=@workshop.png' -F 'prompt=<prompt.txt'
 ```
 
-Reference images are `<Picture 1>`, `<Picture 2>`, and so on, with subjects described as `<Subject N>`. Reference videos are `<Video 1>`, `<Video 2>`, with their soundtracks as `<Audio 1>`, `<Audio 2>`. Subject numbering for video references continues after the reference images.
-
-Add `-F 'ref_video=@motion.mp4'` to reference motion, camera work and sound. Add `-F 'audio=@guide.wav' -F audio_start=0` for guide audio. The structured prompt above is a recommended format; the backend does not assemble these semantic sections for the client.
+Add `-F 'ref_video=@motion.mp4'` to reference motion, camera work, or sound. Add `-F 'audio=@guide.wav' -F audio_start=0` for guide audio. Submit the complete prompt text in the `prompt` field.
 
 ## 4. Image generation and editing
 
@@ -204,6 +192,25 @@ Let this quiet moment stay'
 ```
 
 `prompt` describes the style and arrangement. `lyrics` is optional, with a 20,000-character limit. `duration` defaults to 120 seconds and accepts 10–300 seconds; it is the **maximum length**, and the actual song may be shorter. Do not upload reference images, videos or guide audio. The completed job's `audio_url` points to an MP3.
+
+### Song covers and audio editing
+
+```bash
+curl --fail-with-body "$STUDIO_URL/api/jobs" \
+  -F kind=cover -F 'media=@song.mp3' -F 'voice_audio=@solo-singing.wav'
+
+curl --fail-with-body "$STUDIO_URL/api/jobs" \
+  -F kind=audio_edit -F edit_task=lyrics -F 'media=@solo-singing.wav' \
+  --form-string 'original=see the morning' --form-string 'replacement=feel the sunlight'
+```
+
+`kind=cover` takes `media` (1–300 seconds), `voice_audio` (2–15 seconds of solo singing), optional `source_type` (`mix` by default, or `vocals` for a source with no accompaniment), and optional `seed`. The source type selects a stereo cover or a converted vocal WAV. The job stores `mode=cover`, `audio_model=soulx-singer-svc`, and exposes the voice reference as `reference_audio_url`.
+
+Full song jobs accept `vocal_gain_db` from −12 to +12 dB (default +3 dB). The mixer applies it to the converted vocal before adding the accompaniment.
+
+`kind=audio_edit` takes `media` (0.2–15 seconds), optional `seed` and `edit_task`. Use `lyrics` (default) with `original` and `replacement`, `timbre` with a voice description in `instruction`, or `custom` with a full `instruction`. `extract` and `enhance` use built-in instructions. The job stores `mode=audio_edit` and `audio_model=auk-flash`.
+
+Both kinds list separately with `GET /api/jobs?kind=cover` or `kind=audio_edit`. `GET /api/presets` provides limits, AuK task fields and availability under `audio_tools`. A completed job has a WAV `audio_url`, its `input_media_url`, and sample rate, channel count, and duration in `result`. Cancel and delete use the standard job endpoints.
 
 ## 6. Image to 3D: Pixal3D
 

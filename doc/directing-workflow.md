@@ -102,6 +102,8 @@ Divide the complete story into **5–15 second segments**, each generated as one
 Choose durations for the content; do not force every segment to 15 seconds. Repeated uses of `[Shot 1]` in
 separate jobs are correct: each job starts its own local timeline.
 
+Use the shared guide to direct observable actions, choose coverage, and plan each shot's change before allocating its time. [Performance and storyboard design](h3-video-directing-guide.md#direct-the-performance)
+
 Each storyboard entry must contain:
 
 - Segment ID, requested seconds, expected frames, actual seconds and position in the final edit.
@@ -150,45 +152,7 @@ Examples: 5 s -> 124 frames (5.1667 s), 10 s -> 243 (10.125 s), 12 s -> 294 (12.
 
 ### Design the joins before rendering
 
-Keep a continuity ledger for each neighboring pair: screen direction, eyelines, axis, pose, speed,
-prop state, geography, lighting and sound. Write how the outgoing state leads into the incoming state.
-Use motivated reaction cuts, matched motion, a reveal/payoff, or an establishing shot for a location change.
-Maintain the 180-degree axis unless the change is deliberately established. Avoid repeating the same action
-on both sides of a cut or teleporting a prop between hands.
-
-For a scene that spans several generated clips, record the full cast still present at the end of each clip
-and at the start of the next. Include silent characters and record each person's position relative to
-the set or other characters, posture, and ongoing action. Carry this blocking into the next prompt.
-Use R2V for these joins and include references for the entire cast still in the scene and the location.
-For example, if Jun takes over the dialogue, state that Mei remains seated at the left end of the table,
-holding her cup and listening in silence. Keep her visible when the storyboard calls for her. When a
-planned close-up puts her out of frame, specify where she remains off camera. Write any entrance, exit,
-or repositioning into the story beat and the prompt.
-
-Separate jobs do not share audio buffers or motion state. A prompt cannot guarantee a seamless voice or music
-bridge between them. Finish a sentence within its segment; place cuts at natural pauses or sound events.
-Use the same ambience and score specification, but review the assembled result for restarts and tonal jumps.
-If necessary, simplify the music or choose a quiet cut rather than claiming the score will be sample-continuous.
-
-### Fast mode: chain or compose each join
-
-In fast mode, decide for every join whether it is **continuous** or a **cut**:
-
-- **Continuous** (the same action, take or camera move carries on, with no change of angle): chain it. The next
-  segment's first frame is the previous accepted clip's last frame (section 7). Write the outgoing segment's
-  ending as a usable still: a settled pose, eyes open, mouth closed, no motion blur, no fast pan in the last
-  second, every needed character fully in frame. Chaining keeps people, set, light and props exactly where they
-  were; the model cannot know what happened before the frame, so restate it in the next prompt.
-  **Chain only when the last frame shows both the characters the next segment needs (faces readable) and the
-  set.** If the clip ends on an empty set, a close insert, a back view, a character off frame or a face too small
-  or blurred to carry identity, do not force continuity: the next segment would invent the missing person. Make it
-  a cut with a composed first frame instead, and accept the small discontinuity.
-- **Cut** (new angle, new location, time jump, or a character who must stay recognisable but whose framing
-  changes): compose a new first frame with Ming from the frozen references (section 4).
-
-Limit chains to about three or four consecutive segments. Every generation re-encodes the picture, and faces,
-textures and costume details drift a little each time. Break a long continuous scene with a motivated cut to a
-freshly composed frame (a reaction shot, insert or reverse angle) to re-anchor identity, then chain again.
+Record the end state, next opening state, and reason for every cut in the storyboard. Use the shared guide to choose between a continuous first-frame chain, a composed first frame for a new angle, and Ref2VA from the continuing cast and location. Check both cast and blocking, including characters who are silent or just off screen. [Planning and editing clip joins](h3-video-directing-guide.md#join-separate-generations)
 
 ## 4. Generate and freeze character and location references
 
@@ -321,145 +285,9 @@ change locally; identity should not. Generate dialogue and narration with H3 ins
 substitute external TTS or separately generated speech. Voice wording encourages consistency but is not a
 speaker embedding or a guaranteed voice lock. Review drift and revise problematic takes if needed.
 
-## 6. H3 prompt design: self-contained official format and project template
+## 6. H3 prompt design
 
-The format rules below summarize MiniMax's official
-[full-reference guide](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/.agents/skills/h3-prompt-writing/references/ref-en.txt)
-and [base audiovisual guide](https://github.com/MiniMax-AI/MiniMax-H3/blob/main/.agents/skills/h3-prompt-writing/references/base-en.txt),
-checked on 2026-10-28. They are embedded here so routine production does not require another search.
-The timing budgets, reference-lock and first-frame procedures and continuity ledger above are Studio
-production conventions.
-
-### Official format essentials (reference mode)
-
-Use six English sections, in this order:
-`subject_definitions`, `summary`, `retention_analysis`, `detailed_description`,
-`overall_soundscape`, `non_diegetic_music`.
-
-Define each referenced entity and its role. `<Subject N>` names reusable visible content, including a location;
-`<Picture N>` identifies an uploaded image. Keep meanings consistent. Use `[reference generation]` for this task.
-Retention markers include `fully_preserved`, `partially_preserved`, `attribute_transfer`, `weak_reference`;
-choose according to the defined role. A person reference can preserve identity without preserving its backdrop.
-
-### Rules shared by both modes
-
-Introduce style before `[Shot 1]`. The first shot has no timestamp; later shot markers denote actual cuts,
-not action phases. Describe composition, environment, light, action, state changes, camera and synchronized sound.
-
-Give voices stable `(S1)` IDs. Write camera movement naturally, with scale/speed where useful.
-Keep delivery instructions outside `<d>`; put the language and exact spoken words inside:
-`<d>[Chinese] ...</d>`. For voiceover use `says in an off-screen voiceover`; keep visible non-speakers' lips closed.
-Within one job, `<scenetrans>` denotes speech spanning a cut; `<cutoff>` denotes speech truncated at the end.
-Neither creates continuity between separate API jobs.
-
-`overall_soundscape` covers ambience, physical effects and nonverbal sounds; do not repeat dialogue there.
-`non_diegetic_music` describes instrumentation, tempo and dynamics, or `N/A` for no background score.
-
-### Studio implementation rules
-
-Build prompts from a script and the frozen bible; do not paraphrase identities/voices independently per job.
-Project asset IDs stay global, but `<Picture N>` always follows the **actual upload order for that request**.
-Maintain an explicit mapping from project assets to prompt labels in `jobs.json`. Speaker IDs remain stable
-throughout the film. The prompt builder must resolve every placeholder before submission.
-
-Each segment has one `[Shot 1]`; express its action phases in prose with local elapsed times.
-Do not reuse the old `[Shot 1, 00:00-00:05]` syntax. State the actual segment duration (in `summary` in
-reference mode, in the `[Shot 1]` sentence in fast mode).
-Make every important action observable: which hand, which object, where it moves, what resists, what changes,
-and how the character reacts. Establish spatial anchors before moving the camera. Specify gaze, breathing,
-fabric, weather, reflections and focus changes when they contribute to the moment. Avoid contradictory
-camera commands and details that cannot be seen at the chosen framing.
-
-Keep shots free of readable text, subtitles, logos and watermarks unless the brief requires otherwise.
-Subtitle delivery happens after assembly. Reference images normally supply appearance/layout rather than
-exact first/last frames. Do not describe a neutral character portrait as the location of the story.
-In this server's Ref2VA route use `ref_image`, never `image` or `last_image`; the server rejects mixing them.
-An extracted accepted frame may be an additional continuity reference, but does not enforce a first frame.
-
-### Complete original example (reference mode): one character plus one location
-
-This illustrative segment assumes Mandarin, 16:9, a 10 s request (10.125 s actual), character image first
-and empty location image second. Its spoken line, action budget and final gaze set up a reaction cut.
-Replace the sample cast/set with the project's canonical descriptions; do not add unrelated image references.
-
-```text
-subject_definitions:
-<Subject 1> is Lin, a woman in her early thirties with a narrow face, straight black chin-length hair, a small notch in her left eyebrow, a charcoal cotton jacket and a faded rust scarf, shown in <Picture 1>. This image supplies her identity and costume only.
-<Subject 2> is the empty mountain radio workshop shown in <Picture 2>, with a north-facing rain-streaked window on screen left, a scarred oak workbench beneath it, an unlit brass desk lamp, and a green steel door on screen right. This image supplies the room layout, materials and lighting.
-
-summary:
-[reference generation] A continuous 10.125-second shot follows <Subject 1> finding an impossible signal inside <Subject 2>. Her attention shifts from the radio to the closed door.
-
-retention_analysis:
-<Subject 1> (appears in [Shot 1]): fully_preserved - Keep Lin's facial proportions, eyebrow notch, haircut, jacket and rust scarf; the portrait background is not part of her reference role.
-<Subject 2> (appears in [Shot 1]): fully_preserved - Keep the workshop's window, workbench, lamp and door in their established spatial relationship, with the same wet surfaces and cool daylight.
-
-detailed_description:
-Cinematic realism with restrained slate blue and rust colors, soft overcast window light, natural skin texture and gentle highlight roll-off. No readable text, subtitles, captions, logos or watermarks.
-[Shot 1] A medium close view places <Subject 1> in the left half of the frame at the workbench in <Subject 2>. The green door remains visible on the right, separated from her by negative space. Her left hand rests beside the radio; her right thumb and forefinger hold its tuning dial. Her scarf is damp against the collar. A slow, short push toward her face preserves the door in the background and keeps the camera on the room's established side of the axis.
-During the first two seconds she rotates the dial a few millimeters. The worn knob offers slight resistance; the radio casing stays planted beneath her left palm. A thin electrical whistle breaks through the static. Her fingers stop immediately, while one bead of rainwater slips from her sleeve onto the oak surface.
-Between two and four seconds she leans closer without changing her grip. Her lower eyelids tighten; her mouth stays closed as she listens. Focus eases from the tuning fingers to her eyes, while the cool window reflection remains visible along her cheek. The door stays softly legible behind her.
-Between four and six seconds, <Subject 1>, in the low, lightly husky voice of an adult woman, speaking Mandarin Chinese with deliberate articulation and an unhurried pace (S1), says quietly: <d>[Chinese] 这不是求救，是警告。</d> Her delivery is controlled, with a short pause at the comma; her lips follow this line only. The dial remains still throughout the sentence.
-From six seconds onward, a single dull knock comes from the door on screen right. She closes her mouth, holds her breath, then turns only her head and eyes toward it. Her shoulders remain angled toward the bench and both hands retain their positions. The camera slows to rest. In the final second she holds the rightward gaze, leaving the door shut and space on screen right for the following segment's view of the threshold. There is no internal cut, no extra speech and no change to another room.
-
-overall_soundscape:
-Fine rain taps the window above a low room tone. Radio static briefly narrows into a whistle, a droplet touches wood, and one muted knock sounds at the green door. A faint breath stops after the knock.
-
-non_diegetic_music:
-N/A
-```
-
-For a narrator, use the fixed voice at the timed narration event, for example:
-
-```text
-The unseen narrator, in the warm, low-register voice of a middle-aged man, speaking Mandarin Chinese with measured articulation and a steady pace (S2), says in an off-screen voiceover: <d>[Chinese] 门外的人，已经等了三十年。</d> Lin's lips remain closed throughout the narration.
-```
-
-Do not add this example narration to the sample segment without recalculating its time budget.
-
-### Fast mode prompt layout
-
-A first-frame segment uses three English sections after one opening line, with no `subject_definitions`,
-`summary` or `retention_analysis`: the frame itself carries identity and set.
-
-```text
-<Picture 1> is the first frame: <one sentence describing what the frame actually shows>
-
-detailed_description:
-<style line> [Shot 1] ...
-
-overall_soundscape:
-...
-
-non_diegetic_music:
-...
-```
-
-`<Picture 1>` is the uploaded first frame. The server prepends the official keyframe tag ("at 0.00 seconds into
-the target video, `<Picture 1>` (from [Shot 1]) is fully referenced") when the prompt lacks one. The model knows
-nothing beyond the frame and the prompt, so name each visible person by name plus costume or position ("Lin, the
-woman in the charcoal jacket on the left") instead of `<Subject N>`, and keep that wording stable across the film.
-
-**Write the prompt from the selected first frame, not only from the storyboard.** Look at the chosen
-`refs/firstframes/<segment>.png` (or the extracted last frame) and start `[Shot 1]` from what it shows: who stands
-where, who holds what, where they look. If the frame differs from the plan in a harmless way, change the prompt to
-match the frame. For a chained segment, say in one clause what was just happening ("still kneeling where she
-stopped the dial") so the movement continues rather than restarts. The first frame must not contain text either.
-Use `image` only in these jobs; do not add `ref_image` or `last_image`.
-
-The example segment above in fast mode, with its first frame composed by Ming from the empty workshop image and
-Lin's card, begins:
-
-```text
-<Picture 1> is the first frame: Lin, a woman in her early thirties with straight black chin-length hair, a charcoal cotton jacket and a faded rust scarf, sits at the scarred oak workbench under the rain-streaked window of the mountain radio workshop, her right hand on the radio's tuning dial, the green steel door visible on the right.
-
-detailed_description:
-Cinematic realism with restrained slate blue and rust colors, soft overcast window light, natural skin texture and gentle highlight roll-off. No readable text, subtitles, captions, logos or watermarks.
-[Shot 1] A continuous 10.125-second medium close shot starting exactly from <Picture 1>, with no cuts. Lin stays in the left half of the frame; the green door remains visible on the right, separated from her by negative space. ...
-```
-
-The timed action, speech, `overall_soundscape` and `non_diegetic_music` stay as in the reference-mode example,
-with "Lin" in place of `<Subject 1>`.
+Choose the format and example for the job's video mode in the shared guide. Build the prompt from the approved storyboard and voice and reference records. Resolve every placeholder and record the ordered input mapping in `jobs.json`. [H3 prompt formats and examples](h3-video-directing-guide.md#h3-prompt-formats)
 
 ## 7. Submit video jobs through the API
 
@@ -594,9 +422,7 @@ curl -fsS -X POST "$STUDIO_URL/api/jobs" \
 
 Because the animated opening is a non-reference first-frame (`fl2va`) shot, default to `lora=larryvrh-v4-sparse`
 unless the user explicitly requests another video model (such as `pika-flex-fl2va-sparse-all` or `fasth3-v2`).
-`duration` is 3–5 seconds;
-the frame count snaps to the 17k+5 grid as usual. The prompt starts from `<Picture 1>` (the server adds the
-keyframe tag if it is missing), describes the cover in one sentence and then one continuous shot with no cut:
+Set `duration` to 3–5 seconds and use the shared first-frame format. Open on the actual cover and plan a single continuous shot. [First-frame prompt](h3-video-directing-guide.md#first-frame-i2v)
 
 - a very slow, smooth push-in of a few percent;
 - gentle ambient motion that belongs to the picture (steam, mist, leaves, light flicker, hair or fabric in the
