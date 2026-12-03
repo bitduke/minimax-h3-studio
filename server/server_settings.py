@@ -27,8 +27,8 @@ HISTORY_KINDS = {
     "asr": ("asr",),
     "cover": ("cover",),
     "audio_edit": ("audio_edit",),
-    "llm": ("llm",),
 }
+JOB_MODES = tuple(mode for modes in HISTORY_KINDS.values() for mode in modes)
 
 
 @dataclass(frozen=True)
@@ -47,12 +47,6 @@ class ServerSettings:
     audio_cpp_timeout: int = 1800
     audio_cpp_instances: int = 1
     audio_tools_dir: Path | None = None
-    strata_dir: Path | None = None
-    strata_config: Path | None = None
-    strata_port: int = 8192
-    strata_parallel: int = 8
-    strata_concurrency: int = 16
-    strata_timeout: int = 1800
     comfy_args: tuple = ("--enable-triton-backend", "--use-sage-attention")
     python: Path | None = None
     pip_index: str = ""
@@ -90,12 +84,6 @@ class ServerSettings:
             audio_cpp_timeout=int(os.environ.get('H3_AUDIOCPP_TIMEOUT', '1800')),
             audio_cpp_instances=int(os.environ.get('H3_AUDIOCPP_INSTANCES', '1')),
             audio_tools_dir=path("audio_tools_dir", "H3_AUDIO_TOOLS_DIR"),
-            strata_dir=path("strata_dir", "H3_STRATA_DIR"),
-            strata_config=path("strata_config", "H3_STRATA_CONFIG"),
-            strata_port=int(os.environ.get("H3_STRATA_PORT", "8192")),
-            strata_parallel=int(os.environ.get("H3_STRATA_PARALLEL", "8")),
-            strata_concurrency=int(os.environ.get("H3_STRATA_CONCURRENCY", "16")),
-            strata_timeout=int(os.environ.get("H3_STRATA_TIMEOUT", "1800")),
             python=path("python", "H3_PYTHON", executable=True),
             pip_index=value("pip_index", "PIP_INDEX_URL", "") or "",
             comfy_args=tuple(
@@ -136,10 +124,6 @@ class ServerSettings:
         return self.data / "transcripts"
 
     @property
-    def llm(self):
-        return self.data / "llm"
-
-    @property
     def thumbs(self):
         return self.data / "thumbs"
 
@@ -166,6 +150,5 @@ class ServerSettings:
             self.models3d,
             self.speech,
             self.transcripts,
-            self.llm,
         ):
             path.mkdir(parents=True, exist_ok=True)

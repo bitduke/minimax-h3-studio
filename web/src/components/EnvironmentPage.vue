@@ -40,8 +40,6 @@ const advancedFields = [
   ['audio_cpp_dir', 'audio.cpp directory'],
   ['audio_tools_dir', 'SoulX and AuK directory'],
   ['pip_index', 'PyPI mirror'],
-  ['strata_dir', 'Strata directory'],
-  ['strata_config', 'Strata configuration file'],
 ]
 
 async function refresh({ check = false, unlock = false } = {}) {
@@ -261,7 +259,6 @@ onUnmounted(() => { mounted = false; clearTimeout(timer) })
                 :disabled="!canInstall" @click="install(runtime.id)">{{ runtime.status === 'failed' ? 'Retry' : 'Install' }}</button>
             </div>
             <div class="check-row"><span>FFmpeg</span><span class="state">{{ environment.ffmpeg ? 'Ready' : 'Missing' }}</span></div>
-            <div class="check-row"><span>Strata</span><span class="state">{{ states[environment.strata] }}</span></div>
             <a v-if="!environment.setup_required" class="model-link" href="/models" @click="emit('navigate', $event)">
               Manage model downloads <PhArrowRight :size="14" />
             </a>

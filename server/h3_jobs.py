@@ -12,9 +12,8 @@ COLUMNS = (
     "created_at", "started_at", "finished_at", "last_image", "refs", "lora", "lora_strength",
     "picture", "audio", "lyrics", "guide_audio", "audio_start", "sampler", "steps", "source", "upscaler",
     "ref_videos", "model_3d", "mesh_options", "image_model", "audio_model", "audio_options", "input_media",
-    "llm_options",
 )
-JSON_COLUMNS = ("result", "refs", "ref_videos", "mesh_options", "audio_options", "llm_options")
+JSON_COLUMNS = ("result", "refs", "ref_videos", "mesh_options", "audio_options")
 
 ACTIVE = ("queued", "running")
 
@@ -41,8 +40,7 @@ class JobStore:
                                  ("audio", "TEXT"), ("lyrics", "TEXT"), ("guide_audio", "TEXT"),
                                  ("audio_start", "REAL"), ("sampler", "TEXT"), ("steps", "INTEGER"),
                                  ("source", "TEXT"), ("upscaler", "TEXT"), ("ref_videos", "TEXT"),
-                                 ("model_3d", "TEXT"), ("mesh_options", "TEXT"), ("image_model", "TEXT"), ("audio_model", "TEXT"), ("audio_options", "TEXT"), ("input_media", "TEXT"),
-                                 ("llm_options", "TEXT")):
+                                 ("model_3d", "TEXT"), ("mesh_options", "TEXT"), ("image_model", "TEXT"), ("audio_model", "TEXT"), ("audio_options", "TEXT"), ("input_media", "TEXT")):
                 if column not in existing:
                     self._db.execute(f"ALTER TABLE jobs ADD COLUMN {column} {kind}")
             self._db.commit()
@@ -117,6 +115,17 @@ class JobStore:
                                  [resolution, lora, preset])
             self._db.commit()
 
+    def retire_unsupported(self, modes):
+        """Close pending jobs for removed features while retaining their history on disk."""
+        placeholders = ", ".join("?" for _ in modes)
+        with self._lock:
+            self._db.execute(
+                "UPDATE jobs SET status = 'failed', error = ?, finished_at = ? "
+                f"WHERE status IN ('queued', 'running') AND (mode IS NULL OR mode NOT IN ({placeholders}))",
+                ("This job type is no longer available in Studio.", time.time(), *modes),
+            )
+            self._db.commit()
+
     def fail_running(self, reason):
         """A process restart loses the running job; queued jobs are re-queued by the caller."""
         with self._lock:
@@ -131,7 +140,7 @@ class JobStore:
 
     @staticmethod
     def _decode(row):
-        job = dict(row)
+        job = {column: row[column] for column in COLUMNS}
         for column in JSON_COLUMNS:
             if job.get(column):
                 job[column] = json.loads(job[column])

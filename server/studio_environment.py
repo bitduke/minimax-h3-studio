@@ -35,7 +35,7 @@ INSTALL_STEPS = {
     "turbo": ("nodes",),
     "kitchen": ("kitchen",),
 }
-PATH_FIELDS = ("data", "comfyui", "python", "audio_cpp_dir", "audio_tools_dir", "strata_dir", "strata_config")
+PATH_FIELDS = ("data", "comfyui", "python", "audio_cpp_dir", "audio_tools_dir")
 EDITABLE = (*PATH_FIELDS, "pip_index", "https_enabled", "https_port")
 
 
@@ -58,7 +58,7 @@ def parse_paths(values):
             result[key] = None
     if not result["data"]:
         raise ValueError("Select a Studio data directory.")
-    for key in ("data", "comfyui", "audio_cpp_dir", "audio_tools_dir", "strata_dir"):
+    for key in ("data", "comfyui", "audio_cpp_dir", "audio_tools_dir"):
         if result[key] and (path := Path(result[key])).exists() and not path.is_dir():
             raise ValueError(f"{path} must be a directory.")
     if result["python"] and Path(result["python"]).is_dir():
@@ -179,13 +179,6 @@ class StudioEnvironment:
             info = self.models.view(key, probe=False)
             runtimes.append({"id": key, "label": label, "status": info["status"],
                              "path": info["runtime"], "message": info["message"], "files": info["files"]})
-        strata_status = "disabled"
-        if settings.strata_dir or settings.strata_config:
-            strata_status = "ready" if (
-                settings.strata_dir and settings.strata_config and settings.strata_config.is_file()
-                and (settings.strata_dir / "serve/server.py").is_file()
-                and (settings.strata_dir / ".venv/bin/python").is_file()
-            ) else "missing"
         native = getattr(self.worker.engine, "audio_cpp", None)
         issue = self.boot_issue or "The inference runtime could not start. Check the dependencies below."
         return {
@@ -202,7 +195,7 @@ class StudioEnvironment:
             "diagnostics_error": self.diagnostics_error,
             "can_install": self.supported_host,
             "audio_runtime_running": bool(native and native.status.get("running")),
-            "strata": strata_status, "ffmpeg": ffmpeg_path(),
+            "ffmpeg": ffmpeg_path(),
             "runtimes": runtimes, "installation": self.installation, "tls_error": self.tls_error,
             "log": list(self.install_log) if admin else [],
             "http_port": settings.port,

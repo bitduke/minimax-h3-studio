@@ -253,7 +253,7 @@ class AudioCppPool:
         self.root = Path(root)
         self.servers = [
             AudioCppServer(root, Path(state_dir) / (f"instance-{i}" if i else ""),
-                port=port + 10 * i, threads=threads, timeout=timeout)  # port + 1 is Strata's default
+                port=port + 10 * i, threads=threads, timeout=timeout)
             for i in range(max(1, instances))
         ]
         self._free = list(self.servers)

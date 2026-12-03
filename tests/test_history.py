@@ -1,6 +1,7 @@
 """History regression tests."""
 
 from api_support import APIAppTestCase
+from server_settings import JOB_MODES
 
 
 class HistoryTests(APIAppTestCase):
@@ -46,3 +47,27 @@ class HistoryTests(APIAppTestCase):
         for query in ("kind=unknown", "limit=nan", "offset=bad"):
             response = await self.client.get("/api/jobs?" + query)
             self.assertEqual(response.status, 400)
+
+    async def test_retired_text_batches_leave_the_queue_and_stay_off_the_api(self):
+        pending = self.store.create(mode="llm", prompt="Pending text batch", refs=[])
+        completed = self.store.create(mode="llm", prompt="Previous text batch", refs=[])
+        self.store.update(completed["id"], status="done", result={"output": "old.jsonl"})
+        media = self.store.create(mode="t2v", prompt="Video", refs=[])
+        previous_outputs = self.settings.data / "llm"
+        previous_outputs.mkdir()
+        output = previous_outputs / "old.jsonl"
+        output.write_text("{}\n")
+
+        self.store.retire_unsupported(JOB_MODES)
+        self.assertEqual(self.store.queued_ids(), [media["id"]])
+        self.assertEqual(self.store.get(pending["id"])["status"], "failed")
+        self.assertEqual(self.store.get(completed["id"])["status"], "done")
+        self.assertTrue(output.is_file())
+
+        response = await self.client.get("/api/jobs")
+        self.assertEqual(response.headers["X-Total-Count"], "1")
+        self.assertEqual((await response.json())[0]["id"], media["id"])
+        self.assertEqual((await self.client.get("/api/jobs?kind=llm")).status, 400)
+        self.assertEqual((await self.client.post("/api/jobs", data={"kind": "llm"})).status, 400)
+        self.assertEqual((await self.client.get(f"/api/jobs/{completed['id']}")).status, 404)
+        self.assertEqual((await self.client.get("/files/llm/old.jsonl")).status, 404)

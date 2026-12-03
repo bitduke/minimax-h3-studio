@@ -20,6 +20,8 @@ async def frontend(request):
     """Built frontend files, falling back to index.html for client-side routes."""
     settings = request.app["settings"]
     path = request.match_info["path"]
+    if path.split("/", 1)[0] in {"api", "files"}:
+        raise web.HTTPNotFound()
     if path:
         target = (settings.web_dist / path).resolve()
         if target.is_relative_to(settings.web_dist) and target.is_file():

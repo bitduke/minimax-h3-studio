@@ -519,4 +519,3 @@ if [ "$CHECK" = 1 ]; then
 fi
 log
 log "The machine is ready. Deploy the server from your own machine with ./deploy.sh"
-log "(not installed here: Strata for LLM batches, which is optional and lives outside this repo)."

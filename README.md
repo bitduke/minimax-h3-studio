@@ -165,7 +165,7 @@ PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/
 
 GitHub clones (ComfyUI, the larryvrh node, comfy_kitchen's source) and the audio.cpp runtime still come from `H3_GITHUB`; the clones are made without history to keep them small.
 
-Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. Skipping the `kitchen` step uses the Triton backend and is 17–48% slower. Strata for LLM batches is not installed.
+Package installs and the driver need `sudo` on the GPU machine; the systemd unit `./deploy.sh` installs afterwards needs it without a password prompt. The automatic system steps are written for Ubuntu (developed on 24.04); on another distribution the script names what is missing and you install it yourself. Skipping the `kitchen` step uses the Triton backend and is 17–48% slower.
 
 Open `http://<gpu-host>:8190`. The first start loads the text encoder and VAEs; the UI shows when the server is ready.
 
@@ -205,12 +205,6 @@ Use **Environment** for Studio's saved configuration. The deployment scripts als
 | `H3_AUDIOCPP_INSTANCES` | | `1` | audio.cpp servers for speech jobs; consecutive queued speech jobs run one per instance (ports `PORT`, `PORT+10`, …). Measured on the 4090: 2 instances ≈ 1.9× clips/min |
 | `H3_AUDIOCPP_TIMEOUT` | | `1800` | Maximum seconds for one native speech/ASR request |
 | `H3_AUDIO_TOOLS_DIR` | | `$H3_DATA/audio_tools` | Standalone SoulX-Singer-SVC and AuK-Flash environments and pinned checkpoints |
-| `H3_STRATA_DIR` | | | Strata checkout (`.venv/`, `serve/server.py`) for `kind=llm` batches; empty disables LLM jobs |
-| `H3_STRATA_CONFIG` | | | Strata engine config JSON (model, context, MTP) |
-| `H3_STRATA_PORT` | | `8192` | Worker-owned Strata server, bound only to loopback |
-| `H3_STRATA_PARALLEL` | | `8` | Strata decode slots (`--parallel`) |
-| `H3_STRATA_CONCURRENCY` | | `16` | Default requests in flight per LLM batch |
-| `H3_STRATA_TIMEOUT` | | `1800` | Maximum seconds for one chat request |
 | `H3_API` | | `http://<deploy host>:<port>` | Where `npm run dev` proxies API calls |
 | `H3_COMFYUI_REF` | | `2f894332` | Machine setup: commit, tag or branch a new ComfyUI checkout is made at |
 | `H3_PYTHON_VERSION` | | `3.12` | Machine setup: Python version of a new conda env |
@@ -226,7 +220,7 @@ Use **Environment** for Studio's saved configuration. The deployment scripts als
 
 The standalone **Models** page (`/models`) lists the files each feature needs, their paths on the GPU host, sizes, and download progress. Choose **Download** to start a background transfer, **Pause** to keep the partial files, or **Resume** / **Retry** to continue. Shared checkpoints are reused. The page fetches remote size metadata if it is not already known. A missing size is shown as a dash.
 
-Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` and `PIP_INDEX_URL` configured at deployment. The batch CLI also accepts `HF_ENDPOINT` and `H3_MODEL_SOURCE`. Strata uses the checkpoint configured in its own runtime.
+Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` and `PIP_INDEX_URL` configured at deployment. The batch CLI also accepts `HF_ENDPOINT` and `H3_MODEL_SOURCE`.
 
 For batch preparation, `./deploy.sh models` runs `scripts/prepare_models.py` on the GPU machine. It downloads exactly what the server is configured to use (the list comes from `server/model_catalog.py`, `server/image_models.py` and `server/audio_catalog.py`), skips files that already exist and resumes interrupted downloads. You can also run it directly on the GPU machine; it needs only Python's standard library:
 
@@ -337,7 +331,7 @@ Dense Pika is slower than FastH3 although it takes fewer steps, because FastH3 u
 
 Reference mode used to offer the lightx2v ref2v 4-step LoRAs on the ref2va base; they smeared fast motion (swinging sleeves, blades) into streaks even at 6–8 steps, so they were removed in favour of OmniRef. Pika's ref2va LoRA, on the same base, kept the fast sword dance that broke them free of streaks. FastH3 needs a comfy_kitchen build whose CUDA kernels match the driver (the cu13 wheel fails on CUDA 12.8 drivers; rebuild it from source with `COMFY_CUDA_ARCHS` set). With torch older than cu130, stock ComfyUI disables comfy_kitchen's CUDA backend in `comfy/quant_ops.py` even when it works; keeping it enabled (only disable it when its ops fail to load) made every model 17–48% faster on the 4090, the timings above. Keep `--enable-triton-backend` as well. Switching between groups swaps the resident base model, which takes about a second plus the first-use load from disk.
 
-**MOSS-Image pictures** use MOSS-Image with the settings of the ComfyUI template: 25 steps, cfg 2.5, er_sde, simple scheduler, about one megapixel (1024×1024 for 1:1). Write the prompt as a detailed English caption; the template's LLM prompt expansion is not used (it took ~45 s and made results worse), since the agent or person writing prompts already does that. A picture takes about 10–16 s on a 4090 depending on the prompt; the first picture job also loads the MOSS models. The video models stay resident. A finished picture's **Reference** and **Frame** buttons add it to the reference images or set it as the first frame of the video form. For image editing, use Klein, Qwen or Ming.
+**MOSS-Image pictures** use MOSS-Image with the settings of the ComfyUI template: 25 steps, cfg 2.5, er_sde, simple scheduler, about one megapixel (1024×1024 for 1:1). Write the prompt as a detailed English caption. A picture takes about 10–16 s on a 4090 depending on the prompt; the first picture job also loads the MOSS models. The video models stay resident. A finished picture's **Reference** and **Frame** buttons add it to the reference images or set it as the first frame of the video form. For image editing, use Klein, Qwen or Ming.
 
 ![Picture mode](doc/screenshots/picture.webp)
 
@@ -406,13 +400,6 @@ API: `POST /api/jobs` with `kind=speech`, `audio_model` (`qwen3_tts`, `voxcpm2`,
 For ASR, use `kind=asr`, `audio_model` (`qwen3_asr`), `media`, optional `language` and `timestamps` (`none`, `word`, `segment`; word alignment is the default). Export URLs are returned as `transcript_urls`; raw native details remain in the JSON export. History filters accept `kind=speech` or `kind=asr` plus the matching `audio_model`. Model files, generated runtime configs, logs, uploads and results stay outside tracked source.
 
 ![Native voice cloning](doc/screenshots/speech.webp)
-
-### LLM batches (Strata)
-
-Text generation runs through a worker-owned Strata server (`H3_STRATA_DIR` + `H3_STRATA_CONFIG`; measured with Qwen3.6-35B-A3B UD-Q4_K_XL, 8 slots, 16K context, MTP 2 on the 4090: ~97 tok/s for one request, ~340 tok/s aggregate with 16 requests in flight). One job is one batch, so LLM work queues FIFO with the image, video and speech jobs: Strata starts on the first `llm` job (~1 min from a cold page cache), stays up for the following `llm` jobs, and is stopped before any other job, because it holds nearly all VRAM. Entering it offloads the ComfyUI models and stops audio.cpp.
-
-API: `POST /api/jobs` with `kind=llm`, a `requests` JSONL file (1–5000 lines of `{"id": "...", "body": {OpenAI chat completion body}}`), optional `prompt` (label) and `concurrency` (1–64, default `H3_STRATA_CONCURRENCY`). Each request is retried up to 3 times on transport errors, `finish_reason: length` or (with `response_format` json_schema / json_object) unparsable JSON. The job finishes `done` even when some requests failed; `result` holds `requests`, `succeeded`, `failed`, `completion_tokens`, `tokens_per_second`, and `output_url` (`/files/llm/<job>.jsonl`) has one line per request: `{"id", "ok", "content", "usage", "attempts", "seconds"}` or `{"id", "ok": false, "error"}`. Turn thinking off per request with `"chat_template_kwargs": {"enable_thinking": false}`. History: `GET /api/jobs?kind=llm` (API only; the web UI has no LLM page).
-
 
 ![Qwen3-ASR aligned words and subtitle exports](doc/screenshots/asr.webp)
 

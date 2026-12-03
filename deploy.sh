@@ -90,12 +90,6 @@ render_unit() {
   unit=${unit//@AUDIOCPP_INSTANCES@/${H3_AUDIOCPP_INSTANCES:-1}}
   unit=${unit//@AUDIOCPP_TIMEOUT@/${H3_AUDIOCPP_TIMEOUT:-1800}}
   unit=${unit//@AUDIO_TOOLS_DIR@/${H3_AUDIO_TOOLS_DIR:-}}
-  unit=${unit//@STRATA_DIR@/${H3_STRATA_DIR:-}}
-  unit=${unit//@STRATA_CONFIG@/${H3_STRATA_CONFIG:-}}
-  unit=${unit//@STRATA_PORT@/${H3_STRATA_PORT:-8192}}
-  unit=${unit//@STRATA_PARALLEL@/${H3_STRATA_PARALLEL:-8}}
-  unit=${unit//@STRATA_CONCURRENCY@/${H3_STRATA_CONCURRENCY:-16}}
-  unit=${unit//@STRATA_TIMEOUT@/${H3_STRATA_TIMEOUT:-1800}}
   unit=${unit//@HOST@/${H3_HOST:-0.0.0.0}}
   unit=${unit//@PORT@/$PORT}
   unit=${unit//@HTTPS@/${H3_HTTPS:-}}

@@ -12,7 +12,7 @@ from aiohttp import web
 from h3_engine import H3Engine
 from h3_jobs import JobStore
 from model_catalog import LEGACY_PRESETS
-from server_settings import ServerSettings
+from server_settings import JOB_MODES, ServerSettings
 from job_worker import Worker
 from model_provision import ModelManager
 from http_api import system, jobs, submissions, frontend, video_exports, environment as environment_api
@@ -36,6 +36,7 @@ def make_app(settings=None, engine=None, *, start_worker=True, model_manager=Non
         settings.prepare_directories()
         store = JobStore(settings.data / "jobs.db")
     store.backfill_lora(LEGACY_PRESETS)
+    store.retire_unsupported(JOB_MODES)
     store.fail_running("server restarted while the job was running")
     engine = (
         engine
@@ -64,8 +65,6 @@ def make_app(settings=None, engine=None, *, start_worker=True, model_manager=Non
             await controller.close()
             if getattr(engine, "audio_cpp", None):
                 engine.audio_cpp.stop()
-            if getattr(engine, "llm", None):
-                engine.llm.stop()
 
         app.on_cleanup.append(close_environment)
     app["settings"], app["store"], app["worker"] = settings, store, worker
@@ -96,7 +95,6 @@ def make_app(settings=None, engine=None, *, start_worker=True, model_manager=Non
         ("uploads", settings.uploads),
         ("speech", settings.speech),
         ("transcripts", settings.transcripts),
-        ("llm", settings.llm),
     ):
         app.router.add_static(f"/files/{name}", folder)
     app.router.add_get("/{path:.*}", frontend.frontend)

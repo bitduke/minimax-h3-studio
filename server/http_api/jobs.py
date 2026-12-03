@@ -13,7 +13,7 @@ from model_catalog import (
     upscale_size,
     upscale_targets,
 )
-from server_settings import HISTORY_KINDS, MAX_SEED
+from server_settings import HISTORY_KINDS, JOB_MODES, MAX_SEED
 from job_views import job_view, queue_positions
 from .environment import require_inference_environment
 from .common import bad_request, check_models, model_required
@@ -48,7 +48,7 @@ async def list_jobs(request):
     audio_model = request.query.get("audio_model")
     if audio_model is not None and (kind not in ("speech", "asr") or audio_model not in (SPEECH_MODELS if kind == "speech" else ASR_MODELS)):
         return bad_request("audio_model requires a matching speech/asr history kind")
-    modes = HISTORY_KINDS[kind] if kind else None
+    modes = HISTORY_KINDS[kind] if kind else JOB_MODES
     positions = queue_positions(store)
     return web.json_response(
         [job_view(j, positions) for j in store.list(limit, offset, modes=modes, image_model=image_model, audio_model=audio_model, before=before)],
@@ -56,11 +56,16 @@ async def list_jobs(request):
     )
 
 
+def requested_job(request):
+    job = request.app["store"].get(request.match_info["id"])
+    if not job or job["mode"] not in JOB_MODES:
+        raise web.HTTPNotFound()
+    return job
+
+
 async def get_job(request):
     store = request.app["store"]
-    job = store.get(request.match_info["id"])
-    if not job:
-        raise web.HTTPNotFound()
+    job = requested_job(request)
     return web.json_response(job_view(job, queue_positions(store)))
 
 
@@ -99,9 +104,7 @@ def queue(request, job):
 async def upscale_job(request):
     """Queue an upscale of a finished video job; the new job keeps the source's prompt for display."""
     store = request.app["store"]
-    source = store.get(request.match_info["id"])
-    if not source:
-        raise web.HTTPNotFound()
+    source = requested_job(request)
     form = await request.post()
     require_inference_environment(request)
     if source["status"] != "done" or not source["video"]:
@@ -164,9 +167,7 @@ async def upscale_upload(request):
 
 async def cancel_job(request):
     store, worker = request.app["store"], request.app["worker"]
-    job = store.get(request.match_info["id"])
-    if not job:
-        raise web.HTTPNotFound()
+    job = requested_job(request)
     if job["status"] == "queued":
         store.update(job["id"], status="canceled", finished_at=time.time())
     elif job["status"] == "running":
@@ -177,9 +178,7 @@ async def cancel_job(request):
 async def delete_job(request):
     settings = request.app["settings"]
     store = request.app["store"]
-    job = store.get(request.match_info["id"])
-    if not job:
-        raise web.HTTPNotFound()
+    job = requested_job(request)
     if job["status"] in ACTIVE:
         return bad_request("cancel the job before deleting it")
     for folder, name in (
@@ -189,7 +188,6 @@ async def delete_job(request):
         (settings.speech if job["mode"] == "tts" else settings.music, job["audio"]),
         (settings.uploads, job["input_media"]),
         (settings.uploads, (job["audio_options"] or {}).get("reference_media") if job["mode"] == "cover" else None),
-        (settings.llm, (job["result"] or {}).get("output") if job["mode"] == "llm" else None),
         *((settings.transcripts, n) for n in (job["result"] or {}).get("transcript", {}).get("exports", {}).values()),
         (settings.thumbs, job["thumb"]),
         (settings.uploads, job["image"]),

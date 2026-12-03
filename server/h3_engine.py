@@ -15,8 +15,7 @@ from engine_errors import Canceled
 from runtime_memory import MemoryPolicy
 from audio_runtime import AudioCppPool
 from audio_catalog import native_id as audio_native_id
-from pipelines import audio_cpp, audio_tools, llm
-from llm_runtime import StrataServer
+from pipelines import audio_cpp, audio_tools
 from model_catalog import AUDIO_VAE, CLIP, LORAS, VIDEO_VAE, unet_file
 from pipelines import video, picture, music, relayvsr, pixal, media
 
@@ -41,9 +40,6 @@ class H3Engine:
             port=audio_settings.audio_cpp_port, threads=audio_settings.audio_cpp_threads,
             timeout=audio_settings.audio_cpp_timeout,
             instances=audio_settings.audio_cpp_instances) if audio_settings is not None else None
-        self.llm = StrataServer(audio_settings.strata_dir, audio_settings.strata_config, audio_settings.data / "strata",
-            port=audio_settings.strata_port, parallel=audio_settings.strata_parallel,
-            timeout=audio_settings.strata_timeout) if audio_settings is not None and audio_settings.strata_dir and audio_settings.strata_config else None
 
     def bootstrap(self):
         """ComfyUI's process-level setup (CLI args, DynamicVRAM). Call from the main thread."""
@@ -139,8 +135,6 @@ class H3Engine:
 
         if self.audio_cpp is not None:
             self.audio_cpp.stop()
-        if self.llm is not None:
-            self.llm.stop()
         self.memory.reset()
         self._models.clear()
         self.base = self.unet = self.family = None
@@ -218,8 +212,6 @@ class H3Engine:
         self._cancel = True
         if self.audio_cpp is not None and self.memory.task and self.memory.task[0] == "audio_cpp":
             self.audio_cpp.request_stop()
-        if self.llm is not None and self.memory.task and self.memory.task[0] == "llm":
-            self.llm.request_stop()
         self.mm.interrupt_current_processing(True)
 
     def _check(self):
@@ -378,10 +370,6 @@ class H3Engine:
     def dictate(self, *, source_path, language="auto"):
         self._prepare_task(("audio_cpp", "qwen3_asr"))
         return audio_cpp.dictate(self, source_path=source_path, language=language)
-
-    def run_llm(self, **kwargs):
-        self._prepare_task(("llm", self.llm.model if self.llm else None))
-        return llm.batch(self, **kwargs)
 
     def process_audio(self, settings, job, output, on_progress, check):
         self._prepare_task(("audio_tools", job["mode"]))

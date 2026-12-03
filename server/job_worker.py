@@ -284,14 +284,6 @@ class Worker(threading.Thread):
                     duration=result["seconds"], result=result, finished_at=time.time())
                 log.info("job %s done %s", job_id, job["mode"])
                 return
-            if job["mode"] == "llm":
-                output = f"{job_id}.jsonl"
-                result = self.engine.run_llm(requests_path=self.settings.uploads / job["input_media"],
-                    output_path=self.settings.llm / output, concurrency=(job["llm_options"] or {}).get("concurrency", 16),
-                    on_progress=on_progress)
-                self.store.update(job_id, status="done", stage="done", progress=1.0, result=result, finished_at=time.time())
-                log.info("job %s done llm %s", job_id, {k: result[k] for k in ("requests", "failed", "tokens_per_second")})
-                return
             if job["mode"] == "i23d":
                 model = f"{job_id}.glb"
                 result = self.engine.generate_3d(
