@@ -218,7 +218,7 @@ Use **Environment** for Studio's saved configuration. The deployment scripts als
 
 ## Models
 
-The standalone **Models** page (`/models`) lists the files each feature needs, their paths on the GPU host, sizes, and download progress. Choose **Download** to start a background transfer, **Pause** to keep the partial files, or **Resume** / **Retry** to continue. Shared checkpoints are reused. The page fetches remote size metadata if it is not already known. A missing size is shown as a dash.
+The standalone **Models** page (`/models`) groups variants of the same model and lists shared files once under **Shared dependencies**. It shows file paths on the GPU host, sizes, and download progress. Choose **Download** to start a background transfer with any required shared files, **Pause** to keep the partial files, or **Resume** / **Retry** to continue. The page fetches remote size metadata if it is not already known. A missing size is shown as a dash.
 
 Submitting a job with a missing model returns HTTP 409 with a link to Models. Once the model is ready, submit the job again. Downloads run separately from the inference queue, so already installed models remain usable. In Models, the Hugging Face source defaults to **HF Mirror**. Switch to the official Hugging Face site for subsequent downloads or retries. Studio uses the `HF_TOKEN` and `PIP_INDEX_URL` configured at deployment. The batch CLI also accepts `HF_ENDPOINT` and `H3_MODEL_SOURCE`.
 

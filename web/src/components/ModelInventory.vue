@@ -2,6 +2,8 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { PhArrowDown, PhPause } from '@phosphor-icons/vue'
 import { api } from '../api'
+import { bytes, organizeModels, progress } from '../modelInventory'
+import ModelFileList from './ModelFileList.vue'
 
 const props = defineProps({ selected: String })
 const sourceLabels = { 'hf-mirror': 'HF Mirror', huggingface: 'Hugging Face (official)' }
@@ -16,27 +18,45 @@ const filter = ref('all')
 const error = ref('')
 const requests = ref({})
 const expanded = ref({})
-const copied = ref(null)
+const sharedOpen = ref(false)
+const sharedSection = ref(null)
+const expandedFamilies = ref({})
 const states = {
   ready: 'Ready', missing: 'Missing', queued: 'Queued', downloading: 'Downloading',
   pausing: 'Pausing', paused: 'Paused', failed: 'Failed', unavailable: 'Unavailable',
 }
 const active = new Set(['queued', 'downloading', 'pausing'])
-const installed = computed(() => models.value?.filter((model) => model.status === 'ready').length ?? 0)
+const inventory = computed(() => organizeModels(models.value ?? []))
+const installed = computed(() => inventory.value.families.filter(
+  (family) => family.variants.every((model) => model.status === 'ready'),
+).length)
 const downloading = computed(() => models.value?.filter((model) => active.has(model.status)).length ?? 0)
-const groups = computed(() => {
-  const result = new Map()
-  for (const model of models.value ?? []) {
-    if (filter.value === 'missing' && model.status === 'ready') continue
-    if (filter.value === 'downloads' && !active.has(model.status) && !['failed', 'paused'].includes(model.status)) continue
-    if (!result.has(model.category)) result.set(model.category, [])
-    result.get(model.category).push({ ...model, transfer: progress(model) })
-  }
-  return result
-})
+const shared = computed(() => progress(inventory.value.sharedFiles))
+const groups = computed(() => inventory.value.categories.map(([category, families]) => [
+  category,
+  families.map((family) => ({
+    ...family,
+    visible: family.variants.filter(matchesFilter).map((model) => ({
+      ...model, transfer: progress(model.files), ownTransfer: progress(model.ownFiles),
+    })),
+    ready: family.variants.filter((model) => model.status === 'ready').length,
+    open: expandedFamilies.value[family.id] ?? family.variants.some((model) => active.has(model.status)),
+  })).filter((family) => family.visible.length),
+]).filter(([, families]) => families.length))
+
+function matchesFilter(model) {
+  if (filter.value === 'missing') return model.status !== 'ready'
+  if (filter.value === 'downloads') return active.has(model.status) || ['failed', 'paused'].includes(model.status)
+  return true
+}
+
+async function showShared() {
+  sharedOpen.value = true
+  await nextTick()
+  sharedSection.value?.scrollIntoView({ block: 'start' })
+}
 
 let timer
-let copyTimer
 let mounted = false
 let refreshVersion = 0
 
@@ -72,28 +92,6 @@ async function change(model, action) {
   }
 }
 
-async function copyUrl(modelId, url, event) {
-  const text = event.currentTarget.previousElementSibling
-  let label = 'Copied'
-  try {
-    await navigator.clipboard.writeText(url)
-  } catch {
-    const selection = window.getSelection()
-    const range = document.createRange()
-    range.selectNodeContents(text)
-    selection.removeAllRanges()
-    selection.addRange(range)
-    try {
-      if (!document.execCommand('copy')) label = 'Selected'
-    } catch {
-      label = 'Selected'
-    }
-  }
-  copied.value = { modelId, url, label }
-  clearTimeout(copyTimer)
-  copyTimer = setTimeout(() => { copied.value = null }, 2000)
-}
-
 watch(source, (value) => {
   try { localStorage.setItem('h3.hfSource', value) } catch { /* storage unavailable */ }
   clearTimeout(timer)
@@ -104,6 +102,7 @@ watch(() => [props.selected, !!models.value], async ([id, loaded]) => {
   if (!id || !loaded) return
   filter.value = 'all'
   expanded.value[id] = true
+  expandedFamilies.value[inventory.value.familyByVariant.get(id)] = true
   await nextTick()
   document.getElementById(id)?.scrollIntoView({ block: 'nearest' })
 }, { immediate: true })
@@ -115,28 +114,7 @@ onMounted(() => {
 onUnmounted(() => {
   mounted = false
   clearTimeout(timer)
-  clearTimeout(copyTimer)
 })
-
-function bytes(value) {
-  if (value == null) return '—'
-  const scales = ['B', 'KiB', 'MiB', 'GiB', 'TiB']
-  let unit = 0
-  while (value >= 1024 && unit < scales.length - 1) {
-    value /= 1024
-    unit++
-  }
-  return `${value.toFixed(unit ? 1 : 0)} ${scales[unit]}`
-}
-
-function progress(model) {
-  const known = model.files.every((file) => file.size != null)
-  return {
-    ready: model.files.filter((file) => file.ready).length,
-    done: model.files.reduce((total, file) => total + file.downloaded, 0),
-    total: known ? model.files.reduce((total, file) => total + file.size, 0) : null,
-  }
-}
 
 function buttonText(model) {
   if (model.status === 'paused') return 'Resume'
@@ -166,77 +144,84 @@ function buttonText(model) {
           <button v-for="[id, label] in [['all', 'All models'], ['missing', 'Not ready'], ['downloads', 'Downloads']]"
             :key="id" type="button" class="btn small" :aria-pressed="filter === id" @click="filter = id">{{ label }}</button>
         </div>
-        <span class="counts mono">{{ installed }} / {{ models.length }} ready<span v-if="downloading"> · {{ downloading }} active</span></span>
+        <span class="counts mono">{{ installed }} / {{ inventory.families.length }} ready<span v-if="downloading"> · {{ downloading }} active</span></span>
       </div>
     </header>
     <p v-if="error" class="error" role="alert">{{ error }}</p>
     <p v-else-if="models === null" class="muted">Loading models…</p>
     <p v-else-if="!models.length" class="muted">Model management is unavailable on this server.</p>
-    <p v-else-if="!groups.size" class="muted">{{ filter === 'downloads' ? 'No downloads to show.' : 'All models are ready.' }}</p>
+    <p v-else-if="!groups.length" class="muted">{{ filter === 'downloads' ? 'No downloads to show.' : 'All models are ready.' }}</p>
 
-    <section v-for="[category, items] in groups" :key="category" class="model-group">
+    <details v-if="inventory.sharedFiles.length || inventory.sharedRuntimes.length" id="shared-dependencies" ref="sharedSection" class="model shared-section"
+      :open="sharedOpen || undefined" @toggle="sharedOpen = $event.target.open">
+      <summary>
+        <strong>Shared dependencies</strong>
+        <span v-if="inventory.sharedFiles.length" class="mono counts">{{ shared.ready }}/{{ inventory.sharedFiles.length }} files ready<span v-if="shared.total"> · {{ bytes(shared.total) }}</span></span>
+      </summary>
+      <p>Studio downloads the shared files required by the model you choose.</p>
+      <ModelFileList :files="inventory.sharedFiles" :runtimes="inventory.sharedRuntimes" />
+    </details>
+
+    <section v-for="[category, families] in groups" :key="category" class="model-group">
       <h2>{{ category }}</h2>
-      <article v-for="model in items" :id="model.id" :key="model.id" class="model" :class="{ selected: selected === model.id }">
-        <div class="model-body">
-          <div class="model-overview">
-            <div>
-              <h3>{{ model.label }}</h3>
-              <div class="model-status">
-                <span class="state" :class="model.status">{{ states[model.status] }}</span>
-                <span class="mono">{{ model.transfer.ready }}/{{ model.files.length }} files<span v-if="model.transfer.total"> · {{ bytes(model.transfer.total) }}</span></span>
-              </div>
-            </div>
-            <button v-if="model.status === 'queued' || model.status === 'downloading'" type="button" class="btn small"
-              :aria-label="`Pause ${model.label}`" :disabled="requests[model.id]?.busy" @click="change(model, api.pauseModel)">
-              <PhPause :size="15" /> Pause
-            </button>
-            <button v-else-if="['missing', 'paused', 'failed'].includes(model.status)" type="button" class="btn small download"
-              :aria-label="`${buttonText(model)} ${model.label}`" :disabled="requests[model.id]?.busy" @click="change(model, api.prepareModel)">
-              <PhArrowDown :size="15" /> {{ buttonText(model) }}
-            </button>
+      <article v-for="family in families" :key="family.id" class="model" :class="{ selected: family.variants.some((model) => selected === model.id) }">
+        <div v-if="family.variants.length > 1" class="family-heading">
+          <div>
+            <h3>{{ family.title }}</h3>
+            <span class="counts mono">{{ family.ready }} / {{ family.variants.length }} variants ready</span>
           </div>
-          <div v-if="active.has(model.status) || (model.status !== 'ready' && model.transfer.done)" class="transfer">
-            <progress v-if="model.status === 'downloading' || model.status === 'pausing' || model.transfer.total" :value="model.transfer.total ? Math.min(model.transfer.done, model.transfer.total) : undefined"
-              :max="model.transfer.total || 1" :aria-label="`${model.label} download progress`" />
-            <div class="transfer-details mono">
-              <span v-if="model.phase || model.source">{{ [model.phase, sourceLabels[model.source]].filter(Boolean).join(' · ') }}</span>
-              <span>{{ bytes(model.transfer.done) }}<template v-if="model.transfer.total"> / {{ bytes(model.transfer.total) }}</template></span>
-            </div>
-          </div>
-          <p v-if="model.message || requests[model.id]?.error" class="error" role="alert">{{ requests[model.id]?.error || model.message }}</p>
+          <button v-if="filter === 'all'" class="btn small" type="button"
+            :aria-expanded="family.open" :aria-controls="`variants-${family.id}`"
+            :aria-label="`Variants for ${family.title}`" @click="expandedFamilies[family.id] = !family.open">
+            Variants
+          </button>
         </div>
-
-        <details :open="expanded[model.id] || undefined" @toggle="expanded[model.id] = $event.target.open">
-          <summary>Model files</summary>
-          <div v-for="file in model.files" :key="file.location || file.name" class="model-file">
-            <div class="file-heading">
-              <span>{{ file.name }}</span>
-              <span class="mono file-size">
-                <template v-if="!file.ready && file.downloaded">{{ bytes(file.downloaded) }} / </template>{{ bytes(file.size) }}
-              </span>
+        <div v-show="family.variants.length === 1 || filter !== 'all' || family.open" :id="`variants-${family.id}`"
+          :class="{ variants: family.variants.length > 1 }">
+          <div v-for="model in family.visible" :id="model.id" :key="model.id" class="model-option">
+            <div class="model-body">
+              <div class="model-overview">
+                <div>
+                  <component :is="family.variants.length > 1 ? 'h4' : 'h3'">{{ model.label }}</component>
+                  <div class="model-status">
+                    <span class="state" :class="model.status">{{ states[model.status] }}</span>
+                    <span class="mono">{{ model.ownTransfer.ready }}/{{ model.ownFiles.length }} files<span v-if="model.ownTransfer.total"> · {{ bytes(model.ownTransfer.total) }}</span></span>
+                  </div>
+                </div>
+                <button v-if="model.status === 'queued' || model.status === 'downloading'" type="button" class="btn small"
+                  :aria-label="`Pause ${family.variants.length > 1 ? family.title + ' ' : ''}${model.label}`"
+                  :disabled="requests[model.id]?.busy" @click="change(model, api.pauseModel)">
+                  <PhPause :size="15" /> Pause
+                </button>
+                <button v-else-if="['missing', 'paused', 'failed'].includes(model.status)" type="button" class="btn small download"
+                  :aria-label="`${buttonText(model)} ${family.variants.length > 1 ? family.title + ' ' : ''}${model.label}`"
+                  :disabled="requests[model.id]?.busy" @click="change(model, api.prepareModel)">
+                  <PhArrowDown :size="15" /> {{ buttonText(model) }}
+                </button>
+              </div>
+              <div v-if="active.has(model.status) || (model.status !== 'ready' && model.files.some((file) => !file.ready && file.downloaded))" class="transfer">
+                <progress v-if="model.status === 'downloading' || model.status === 'pausing' || model.transfer.total"
+                  :value="model.transfer.total ? Math.min(model.transfer.done, model.transfer.total) : undefined"
+                  :max="model.transfer.total || 1" :aria-label="`${model.label} download progress`" />
+                <div class="transfer-details mono">
+                  <span v-if="model.phase || model.source">{{ [model.phase, sourceLabels[model.source]].filter(Boolean).join(' · ') }}</span>
+                  <span>{{ bytes(model.transfer.done) }}<template v-if="model.transfer.total"> / {{ bytes(model.transfer.total) }}</template></span>
+                </div>
+              </div>
+              <p v-if="model.message || requests[model.id]?.error" class="error" role="alert">{{ requests[model.id]?.error || model.message }}</p>
             </div>
-            <dl class="file-locations">
-              <div v-if="file.location">
-                <dt>Server path</dt>
-                <dd><code class="mono">{{ file.location }}</code></dd>
-              </div>
-              <div v-if="file.download_url">
-                <dt>Download URL</dt>
-                <dd class="download-url">
-                  <code class="mono">{{ file.download_url }}</code>
-                  <button type="button" class="btn small" :aria-label="`Copy download URL for ${file.name}`"
-                    @click="copyUrl(model.id, file.download_url, $event)">
-                    <span aria-live="polite">{{ copied?.modelId === model.id && copied.url === file.download_url ? copied.label : 'Copy' }}</span>
-                  </button>
-                </dd>
-              </div>
-            </dl>
+            <div class="file-actions">
+              <button v-if="model.sharedCount" type="button" class="shared-link" @click="showShared">
+                {{ model.sharedCount }} shared {{ model.sharedCount === 1 ? 'file' : 'files' }}
+              </button>
+              <details v-if="model.ownFiles.length || model.ownRuntime" :open="expanded[model.id] || undefined"
+                @toggle="expanded[model.id] = $event.target.open">
+                <summary>Model files</summary>
+                <ModelFileList :files="model.ownFiles" :runtimes="model.ownRuntime ? [model.ownRuntime] : []" />
+              </details>
+            </div>
           </div>
-          <div v-if="model.runtime" class="model-file">
-            <span>Runtime location</span>
-            <code class="mono">{{ model.runtime }}</code>
-          </div>
-        </details>
+        </div>
       </article>
     </section>
   </section>
@@ -247,7 +232,7 @@ function buttonText(model) {
 .inventory-heading { margin: 4px 0 24px; }
 h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.045em; margin: 0 0 7px; }
 .inventory-heading p { margin: 0 0 18px; color: var(--muted); font-size: 13px; }
-.inventory-tools, .model-overview, .model-status, .file-heading, .transfer-details {
+.inventory-tools, .family-heading, .model-overview, .model-status, .transfer-details {
   display: flex; justify-content: space-between; align-items: center; gap: 10px;
 }
 .inventory-tools { flex-wrap: wrap; }
@@ -258,7 +243,7 @@ h1 { font-size: clamp(24px, 4vw, 34px); letter-spacing: -.045em; margin: 0 0 7px
 .source-picker .input { width: auto; max-width: 100%; }
 .filters { display: flex; gap: 5px; flex-wrap: wrap; }
 .filters [aria-pressed="true"], .download { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-.counts, .model-status, .file-size, .transfer-details { font-size: 11px; color: var(--muted); }
+.counts, .model-status, .transfer-details { font-size: 11px; color: var(--muted); }
 .model-group { margin: 0 0 24px; }
 h2 { font-size: 14px; margin: 0 0 8px; }
 .model { border: 1px solid var(--line); border-radius: 12px; background: var(--surface); margin: 0 0 8px; scroll-margin-top: calc(var(--header-height) + 16px); }
@@ -274,27 +259,25 @@ h3 { margin: 0 0 5px; font-size: 14px; }
 .transfer { margin-top: 9px; }
 .transfer-details { flex-wrap: wrap; overflow-wrap: anywhere; margin-top: 3px; }
 progress { width: 100%; height: 5px; display: block; accent-color: var(--accent); }
-details { margin: 0 14px; padding: 0 0 9px; font-size: 12px; }
+.family-heading { padding: 12px 14px; }
+.variants { border-top: 1px solid var(--line); }
+.variants .model-option + .model-option { border-top: 1px solid var(--line); }
+.model-option { scroll-margin-top: calc(var(--header-height) + 16px); }
+h4 { margin: 0 0 5px; font-size: 13px; }
+.file-actions { margin: 0 14px; padding-bottom: 9px; font-size: 12px; }
 summary { cursor: pointer; color: var(--text-2); width: fit-content; }
 details[open] summary { margin-bottom: 8px; }
-.model-file { padding: 7px 0; border-top: 1px solid var(--line); }
-.file-heading span:first-child, code { overflow-wrap: anywhere; }
-.file-heading { align-items: baseline; }
-.file-size { flex-shrink: 0; text-align: right; }
-code { display: block; color: var(--muted); font-size: 11px; margin-top: 4px; }
-.file-locations { display: grid; gap: 5px; margin: 5px 0 0; font-size: 11px; }
-.file-locations div { display: grid; grid-template-columns: 77px minmax(0, 1fr); gap: 6px; }
-.file-locations dt { color: var(--muted); }
-.file-locations dd { margin: 0; overflow-wrap: anywhere; }
-.file-locations code { margin: 0; }
-.download-url { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
-.download-url code { user-select: text; }
-.download-url .btn { min-width: 60px; justify-content: center; }
+.shared-link { background: none; border: 0; padding: 0; margin-bottom: 5px; color: var(--accent); cursor: pointer; }
+.shared-link:hover { text-decoration: underline; }
+.shared-section { margin-bottom: 22px; padding: 10px 14px; }
+.shared-section summary { color: var(--text); }
+.shared-section summary .counts { margin-left: 9px; }
+.shared-section p { margin: 0 0 10px; color: var(--muted); font-size: 12px; }
 .error { margin: 6px 0; }
 @media (max-width: 700px) {
-  .model-body { padding-inline: 10px; }
-  details { margin-inline: 10px; }
+  .model-body, .family-heading, .shared-section { padding-inline: 10px; }
+  .file-actions { margin-inline: 10px; }
   .model-overview { align-items: flex-start; }
-  .model { scroll-margin-top: 8px; }
+  .model, .model-option { scroll-margin-top: 8px; }
 }
 </style>
