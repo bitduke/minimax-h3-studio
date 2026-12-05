@@ -94,6 +94,7 @@ const strengthRange = ref([0, 2])
 const samplers = ref([])
 const picture = ref(null)
 const background = ref(null)
+const vision = ref(null)
 const music = ref(null)
 const speech = ref(null)
 const asr = ref(null)
@@ -123,7 +124,7 @@ async function cancel(job) {
   refresh()
 }
 
-const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', remove_background: 'cutout', t2m: 'song', cover: 'cover', audio_edit: 'edited audio' }
+const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', remove_background: 'cutout', vision: 'object result', t2m: 'song', cover: 'cover', audio_edit: 'edited audio' }
 
 async function remove(job) {
   const scene = job.prompt.match(/(?:integrated_multimodal_description|detailed_description):\s*([\s\S]*?)(\n\s*\n|$)/)
@@ -244,6 +245,7 @@ onMounted(async () => {
     samplers.value = p.samplers || []
     picture.value = p.image || null
     background.value = p.remove_background || null
+    vision.value = p.vision || null
     mesh.value = p.mesh || null
     music.value = p.music || null
     audioTools.value = p.audio_tools || null
@@ -317,6 +319,7 @@ onUnmounted(() => {
         :samplers="samplers"
         :picture="picture"
         :background="background"
+        :vision="vision"
         :music="music"
         :speech="speech"
         :asr="asr"
@@ -348,7 +351,7 @@ onUnmounted(() => {
         <PhFilmSlate :size="34" weight="duotone" />
         <p>{{ history.empty }}</p>
       </div>
-      <div v-else class="grid">
+      <div v-else class="grid" :class="{ 'vision-grid': mode === 'vision' }">
         <JobCard
           v-for="job in jobs"
           :key="job.id"
@@ -366,6 +369,7 @@ onUnmounted(() => {
           @use-3d="useInComposer('useAs3D', $event)"
           @use-edit="useInComposer('useAsEdit', $event)"
           @use-cutout="useInComposer('useAsCutout', $event)"
+          @use-vision="useInComposer('useAsVision', $event)"
           @upscale="upscaleJob"
         />
       </div>
@@ -438,6 +442,7 @@ onUnmounted(() => {
 }
 .count { font-size: 13px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr)); gap: 20px; align-items: start; }
+.vision-grid { grid-template-columns: minmax(0, 1fr); max-width: 900px; }
 .skeleton {
   height: 330px; border-radius: var(--r-card); background: var(--surface);
   background-image: linear-gradient(100deg, transparent 30%, var(--surface-sunk) 50%, transparent 70%);

@@ -6,6 +6,7 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 - Turbo LoRAs from [larryvrh](https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora) (4 steps) and [Pika H3 Flex](https://huggingface.co/Pika-Labs/Pika-H3-Flex) (6 steps), optionally with training-free sparse attention, plus FastVideo's FastH3 bases, selectable per job; the base model follows the mode automatically.
 - **Picture generation and editing** with [MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image), [FLUX.2 Klein 4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) (4 steps), [Qwen Image 2.1 Turbo](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) (8 steps) and [Ming Image 0.2 Design](https://huggingface.co/Comfy-Org/Ming-Image) (12 steps). Klein, Qwen and Ming edit input images. A finished picture goes into editing, video or 3D with one click.
 - **Background removal** with [BiRefNet v2](https://huggingface.co/Comfy-Org/BiRefNet-v2) outputs a transparent PNG at the original image size.
+- **Select by Prompt** with [WeVisOne-VL](https://huggingface.co/Comfy-Org/WeVisOne-VL) finds or cuts out specific objects in an image.
 - **Image to 3D** with [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D) and [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2): a single image becomes a textured GLB, with interactive rotation/zoom and download.
 - **Speech and transcription** through native [audio.cpp](https://github.com/0xShug0/audio.cpp) CUDA server: Qwen3-TTS, VoxCPM2 and OmniVoice for generation/cloning/design; Qwen3-ASR for uploaded audio/video transcription and supported subtitle exports.
 - **Music generation** with [MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3): songs up to 5 minutes from a caption and lyrics.
@@ -27,6 +28,7 @@ Studio runs in Docker on an x86-64 Linux machine with an NVIDIA GPU. The GPU hos
 The image compiles CUDA kernels for RTX 40 series GPUs (compute capability 8.9) by default. Set `--build-arg CUDA_ARCHS` with the target GPU capability without the dot when building for another GPU, such as `86` for RTX 30 series. When using `deploy.sh`, set `H3_CUDA_ARCHS` instead.
 
 The Docker build applies the pinned BiRefNet v2 runtime changes from [ComfyUI PR #18240](https://github.com/Comfy-Org/ComfyUI/pull/18240) and its loader prerequisite to the CUDA 12.8 ComfyUI pin. It uses the headless background removal nodes.
+The image also backports the native WeVisOne-VL node from [ComfyUI PR #17632](https://github.com/Comfy-Org/ComfyUI/pull/17632).
 
 ### Quick start
 
@@ -144,6 +146,7 @@ Submitting a job with a missing model returns HTTP 409 with a link to Models. On
 | `birefnet` (3D background removal) | `background_removal` | Comfy-Org/BiRefNet | 0.41 GB |
 | BiRefNet v2 DIS5K, COD and HRSOD (BF16) | `background_removal` | Comfy-Org/BiRefNet-v2 | 596 MiB each |
 | BiRefNet v2 DIS5K Lite (BF16) | `background_removal` | Comfy-Org/BiRefNet-v2 | 68 MiB |
+| WeVisOne-VL 2B / 4B (INT8) | `text_encoders` | Comfy-Org/WeVisOne-VL | 2.69 GiB / 4.93 GiB |
 
 Under **Models → Image → BiRefNet v2**, download any variant individually. Studio verifies the SHA-256 of each download and saves the checkpoint under the `/models/comfyui/background_removal` mount. The [model card](https://huggingface.co/Comfy-Org/BiRefNet-v2) lists the DINOv3 license and describes the variants.
 
@@ -167,6 +170,7 @@ The models are under their own licenses (MiniMax-H3 Community License for the ba
 | Picture / Qwen Image 2.1 Turbo | 8-step Turbo int8 | prompt; optional input images for editing |
 | Picture / Ming Image 0.2 Design | 12-step Design int8 | prompt; optional input images for editing (up to 8) |
 | Image / Remove background | BiRefNet v2 | one image; outputs a transparent PNG |
+| Image / Select by Prompt | WeVisOne-VL (2B / 4B INT8) | one image and a query; outputs object coordinates or transparent cutouts |
 | Music | MiniMax Music 3 | caption, optional lyrics, maximum length (no video) |
 | Image to 3D | Pixal3D or TRELLIS.2 (INT8 / BF16) | one image; textured GLB output |
 
@@ -304,6 +308,14 @@ Measured on the RTX 4090 at 1024×1024 with seed 42: Klein generation about 4.3 
 ![Qwen Image 2.1 Turbo editing a zebra image](doc/screenshots/qwen.webp)
 
 API: `POST /api/jobs` with `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design`), `prompt`, optional `seed`, and an aspect ratio for generation. Add repeatable `ref_image` files (or a single `image`) to create an edit (`mode=i2i`); otherwise the mode is `t2i`. Qwen and Ming edits follow the first reference with `aspect_ratio=image`. References are kept around one megapixel and editing uses text instructions.
+
+### Select by Prompt
+
+Download **WeVisOne-VL → 2B INT8** or **4B INT8** from **Models → Image**. Studio verifies the official checkpoint hash and keeps it in the mounted `/models/comfyui/text_encoders` directory.
+
+Choose **Image → Select by Prompt**, upload an image, and choose **Cut out** or **Find objects**. A cutout query can describe an instance, such as “the person in red on the left.” For detection, put one label on each line. The result shows numbered matches on the source image. Select a match to preview or export it individually. Cutouts and grayscale alpha masks preserve the input dimensions, and the JSON export records bounding boxes in source-image pixel coordinates. Use a cutout as a video reference or send it to Image to 3D with transparency preserved.
+
+The multipart job API takes `kind=vision`, `image`, `prompt`, optional `vision_model` (`wevisone-vl-2b` by default or `wevisone-vl-4b`) and optional `vision_task` (`segmentation` by default or `detection`). The job's `vision` object contains matches and output URLs.
 
 ### Image to 3D
 

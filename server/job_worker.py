@@ -244,7 +244,7 @@ class Worker(threading.Thread):
             status="running",
             started_at=time.time(),
             stage="preprocessing" if audio_cancel is not None else (
-                "loading" if job["mode"] == "remove_background" else "encoding"
+                "loading" if job["mode"] in ("remove_background", "vision") else "encoding"
             ),
             progress=0.0,
         )
@@ -307,6 +307,21 @@ class Worker(threading.Thread):
                     finished_at=time.time(),
                 )
                 log.info("job %s done %s", job_id, result)
+                return
+            if job["mode"] == "vision":
+                output = self.settings.pictures / "vision" / job_id
+                result = self.engine.analyze_image(
+                    model=job["image_model"], task=job["preset"], query=job["prompt"],
+                    source_path=self.settings.uploads / job["image"],
+                    output_dir=output, on_progress=on_progress,
+                )
+                file = result["vision"].get("picture")
+                picture = f"vision/{job_id}/{file}" if file else None
+                self.store.update(
+                    job_id, status="done", stage="done", progress=1.0,
+                    picture=picture, result=result, finished_at=time.time(),
+                )
+                log.info("job %s done vision, %d objects", job_id, len(result["vision"]["objects"]))
                 return
             if job["mode"] == "remove_background":
                 picture = f"{job_id}.png"

@@ -4,6 +4,7 @@ import { generationModes, imageMode, audioMode } from '../generationModes'
 import VideoForm from './forms/VideoForm.vue'
 import PictureForm from './forms/PictureForm.vue'
 import BackgroundForm from './forms/BackgroundForm.vue'
+import VisionForm from './forms/VisionForm.vue'
 import MusicForm from './forms/MusicForm.vue'
 import MeshForm from './forms/MeshForm.vue'
 import SpeechForm from './forms/SpeechForm.vue'
@@ -14,19 +15,20 @@ import './forms/form.css'
 const props = defineProps({
   resolutions: Array, groups: Array, loras: Array, defaultLoras: Object, aspects: Array, durationRange: Array,
   maxRefs: Number, maxRefVideos: Number, strengthRange: Array, samplers: Array,
-  picture: Object, background: Object, music: Object, mesh: Object, speech: Object, asr: Object, audioTools: Object, ready: Boolean,
+  picture: Object, background: Object, vision: Object, music: Object, mesh: Object, speech: Object, asr: Object, audioTools: Object, ready: Boolean,
 })
 const mode = defineModel('mode', { default: 't2v' })
 const emit = defineEmits(['created'])
-const forms = { video: VideoForm, picture: PictureForm, background: BackgroundForm, music: MusicForm, mesh: MeshForm, speech: SpeechForm, asr: TranscriptionForm, cover: AudioToolForm, audio_edit: AudioToolForm }
+const forms = { video: VideoForm, picture: PictureForm, background: BackgroundForm, vision: VisionForm, music: MusicForm, mesh: MeshForm, speech: SpeechForm, asr: TranscriptionForm, cover: AudioToolForm, audio_edit: AudioToolForm }
 const current = computed(() => generationModes.find((m) => m.id === mode.value) || generationModes[0])
 const child = ref(null)
 const familyProps = computed(() => {
-  const { picture, background, music, mesh, speech, asr, audioTools, ready, ...video } = props
+  const { picture, background, vision, music, mesh, speech, asr, audioTools, ready, ...video } = props
   if (forms[current.value.family] === AudioToolForm) return { tool: current.value.id, config: audioTools?.[current.value.id], ready }
   if (current.value.family === 'speech') return { speech, ready, audioModel: current.value.audioModel }
   if (current.value.family === 'asr') return { asr, ready, audioModel: current.value.audioModel }
   if (current.value.family === 'background') return { config: background, ready }
+  if (current.value.family === 'vision') return { config: vision, ready }
   return current.value.family === 'video' ? { ...video, ready, mode: mode.value }
     : current.value.family === 'picture' ? { picture, aspects: props.aspects, ready, imageModel: current.value.imageModel }
       : current.value.family === 'music' ? { music, ready } : { mesh, ready }
@@ -53,6 +55,7 @@ defineExpose({
   useAsAudio: (job) => route('t2v', 'useAsAudio', job),
   useAs3D: (job) => route('i23d', 'useAs3D', job),
   useAsCutout: (job) => route('remove_background', 'useAsCutout', job),
+  useAsVision: (job) => route('vision', 'useAsVision', job),
 })
 </script>
 <template>

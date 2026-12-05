@@ -1,6 +1,7 @@
 """Jobs endpoints."""
 
 from aiohttp import web
+import shutil
 from image_models import IMAGE_MODELS
 from audio_catalog import SPEECH_MODELS, ASR_MODELS
 import random
@@ -181,6 +182,10 @@ async def delete_job(request):
     job = requested_job(request)
     if job["status"] in ACTIVE:
         return bad_request("cancel the job before deleting it")
+    if job["mode"] == "vision":
+        output = settings.pictures / "vision" / job["id"]
+        if output.is_dir():
+            shutil.rmtree(output)
     for folder, name in (
         (settings.models3d, job["model_3d"]),
         (settings.videos, job["video"]),

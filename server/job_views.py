@@ -4,6 +4,7 @@ from audio_catalog import model_info as audio_model_info
 from audio_tools_catalog import TOOLS, model_info as audio_tool_info
 from background_models import MODELS as BACKGROUND_MODELS
 from mesh_models import PIXAL3D, mesh_model_info
+from vision_models import MODELS as VISION_MODELS
 
 from model_catalog import (
     LORAS,
@@ -48,6 +49,25 @@ def job_view(job, positions):
     elif job["mode"] == "remove_background":
         model = BACKGROUND_MODELS.get(job["image_model"])
         view["models"] = stored or ({"unet": model["file"]} if model else None)
+    elif job["mode"] == "vision":
+        model = VISION_MODELS.get(job["image_model"])
+        view["models"] = stored or ({"unet": model["file"]} if model else None)
+        result = (job["result"] or {}).get("vision")
+        if result:
+            prefix = f"/files/pictures/vision/{job['id']}/"
+            view["vision"] = {
+                **result,
+                "mask_url": prefix + result["mask"] if result.get("mask") else None,
+                "json_url": prefix + result["json"],
+                "objects": [
+                    {
+                        **obj,
+                        "mask_url": prefix + obj["mask"] if obj.get("mask") else None,
+                        "picture_url": prefix + obj["picture"] if obj.get("picture") else None,
+                    }
+                    for obj in result["objects"]
+                ],
+            }
     elif job["mode"] in ("t2i", "i2i"):
         view["image_model"] = job["image_model"] or "moss"
         view["models"] = stored or image_model_info(view["image_model"], editing=job["mode"] == "i2i")

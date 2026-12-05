@@ -17,6 +17,7 @@ function matchesHistory(job, history) {
   if (history.kind === 'music') return job.mode === 't2m'
   if (history.kind === '3d') return job.mode === 'i23d'
   if (history.kind === 'remove_background') return job.mode === 'remove_background'
+  if (history.kind === 'vision') return job.mode === 'vision'
   return ['t2v', 'i2v', 'fl2v', 'r2v', 'upscale'].includes(job.mode)
 }
 

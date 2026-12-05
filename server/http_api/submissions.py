@@ -16,6 +16,7 @@ from job_forms.media import music_fields
 from job_forms.picture import image_fields
 from job_forms.background import background_fields
 from job_forms.mesh import mesh_fields
+from job_forms.vision import vision_fields
 from job_forms.audio import speech_fields, asr_fields
 from job_forms.audio_tools import cover_fields, edit_fields
 
@@ -23,6 +24,7 @@ BUILDERS = {
     "video": video_fields,
     "image": image_fields,
     "remove_background": background_fields,
+    "vision": vision_fields,
     "music": music_fields,
     "3d": mesh_fields,
     "speech": speech_fields,
@@ -45,6 +47,8 @@ def common_fields(form):
         raise ValueError("prompt is required")
     if len(prompt) > MAX_PROMPT:
         raise ValueError("prompt is too long")
+    if kind == "vision":
+        return kind, {"prompt": prompt}
     if kind in ("speech", "asr", "cover", "audio_edit"):
         raw_seed = (form.get("seed") or "").strip()
         seed = int(raw_seed) % 2**32 if raw_seed.lstrip("-").isdigit() else random.randrange(2**32)

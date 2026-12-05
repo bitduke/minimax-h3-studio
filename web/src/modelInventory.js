@@ -12,6 +12,8 @@ const variants = {
   'birefnet-v2-hrsod': ['birefnet-v2', 'BiRefNet v2', 'HRSOD'],
   'trellis2-int8': ['trellis2', 'TRELLIS.2', 'INT8'],
   'trellis2-bf16': ['trellis2', 'TRELLIS.2', 'BF16'],
+  'wevisone-vl-2b': ['wevisone-vl', 'WeVisOne-VL', '2B INT8'],
+  'wevisone-vl-4b': ['wevisone-vl', 'WeVisOne-VL', '4B INT8'],
   qwen3_tts_generate: ['qwen3-tts', 'Qwen3-TTS 1.7B', 'Generate'],
   qwen3_tts_clone: ['qwen3-tts', 'Qwen3-TTS 1.7B', 'Clone'],
   qwen3_tts_design: ['qwen3-tts', 'Qwen3-TTS 1.7B', 'Design'],

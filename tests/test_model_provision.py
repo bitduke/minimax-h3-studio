@@ -138,6 +138,49 @@ class ModelProvisionTest(APIAppTestCase):
         self.assertEqual(job["mesh_options"]["mesh_model"], "trellis2-int8")
         self.assertEqual(job["models"]["unet"], "trellis_2_int8_convrot.safetensors")
 
+    async def test_vision_admission_results_and_deletion(self):
+        def form(task="segmentation"):
+            fields = FormData()
+            fields.add_field("kind", "vision")
+            fields.add_field("vision_task", task)
+            fields.add_field("prompt", "the cup on the left")
+            png = io.BytesIO()
+            Image.new("RGB", (64, 32)).save(png, format="PNG")
+            fields.add_field("image", png.getvalue(), filename="cups.png", content_type="image/png")
+            return fields
+
+        missing = await self.client.post("/api/jobs", data=form())
+        self.assertEqual(missing.status, 409)
+        self.assertEqual((await missing.json())["models_url"], "/models#wevisone-vl-2b")
+        self.assertEqual(list(self.settings.uploads.iterdir()), [])
+        self.put("wevisone-vl-2b")
+        invalid = await self.client.post("/api/jobs", data=form("unsupported"))
+        self.assertEqual(invalid.status, 400)
+        response = await self.client.post("/api/jobs", data=form())
+        self.assertEqual(response.status, 201)
+        job = await response.json()
+        self.assertEqual((job["mode"], job["preset"], job["image_model"]), ("vision", "segmentation", "wevisone-vl-2b"))
+        self.assertEqual((job["width"], job["height"]), (64, 32))
+        self.worker.engine.analyze_image = lambda **kw: {
+            "vision": {"json": "objects.json", "mask": "mask-1.png", "picture": "object-1.png",
+                       "objects": [{"id": 1, "mask": "mask-1.png", "picture": "object-1.png"}]},
+        }
+        self.worker._run_one(job["id"])
+        output = self.settings.pictures / "vision" / job["id"]
+        output.mkdir(parents=True)
+        for name in ("objects.json", "mask-1.png", "object-1.png"):
+            (output / name).touch()
+        response = await self.client.get("/api/jobs?kind=vision")
+        finished, = await response.json()
+        prefix = f"/files/pictures/vision/{job['id']}/"
+        self.assertEqual(finished["picture_url"], prefix + "object-1.png")
+        self.assertEqual(finished["vision"]["objects"][0]["mask_url"], prefix + "mask-1.png")
+        self.assertEqual(finished["vision"]["json_url"], prefix + "objects.json")
+        deleted = await self.client.delete(f"/api/jobs/{job['id']}")
+        self.assertEqual(deleted.status, 200)
+        self.assertFalse(output.exists())
+        self.assertFalse((self.settings.uploads / job["image"]).exists())
+
     async def test_storage_counts_shared_files_and_partial_allocations_once(self):
         shared = self.put("video-fasth3-v2")
         alias = self.put("moss", leave_first_missing=True)

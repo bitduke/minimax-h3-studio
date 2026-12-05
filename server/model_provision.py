@@ -14,6 +14,7 @@ from audio_tools_catalog import AUK, FILES, SOULX, TOOLS, runtime_installed as t
 from image_models import IMAGE_MODELS
 from background_models import MODELS as BACKGROUND_MODELS
 from mesh_models import MESH_MODELS, MESH_SHARED, PIXAL3D, PIXAL_CAMERA
+from vision_models import MODELS as VISION_MODELS
 from model_catalog import AUDIO_VAE, CLIP, LORAS, RELAYVSR_MODELS, VIDEO_VAE, unet_file
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -27,6 +28,7 @@ HF_SOURCES = {"hf-mirror": "https://hf-mirror.com", "huggingface": "https://hugg
 DEFAULT_HF_SOURCE = "hf-mirror"
 KNOWN_SIZES = (
     BACKGROUND_SIZES
+    | {model["file"]: model["size"] for model in VISION_MODELS.values()}
     | {model["file"]: model["size"] for model in MESH_MODELS.values() if "size" in model}
     | {Path(weight["target"]).name: weight["size"] for weight in AUDIO_WEIGHTS.values()}
 )
@@ -100,6 +102,8 @@ def bundles():
         add(key, model["label"], "Image", tuple(model[name] for name in ("unet", "clip", "vae")))
     for key, model in BACKGROUND_MODELS.items():
         add(key, f"BiRefNet v2 {model['label']}", "Image", (model["file"],))
+    for key, model in VISION_MODELS.items():
+        add(key, f"WeVisOne-VL {model['label']}", "Image", (model["file"],))
     for key, model in MESH_MODELS.items():
         files = (model["file"], *(asset[2] for asset in MESH_SHARED.values()))
         if key == PIXAL3D:
@@ -128,6 +132,8 @@ def job_bundle(job):
     if mode in ("t2i", "i2i"):
         return job.get("image_model") or "moss"
     if mode == "remove_background":
+        return job["image_model"]
+    if mode == "vision":
         return job["image_model"]
     if mode == "tts":
         return native_id(job["audio_model"], (job.get("audio_options") or {}).get("speech_mode", "generate"))

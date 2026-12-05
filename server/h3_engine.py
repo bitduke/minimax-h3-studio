@@ -14,7 +14,7 @@ from audio_catalog import native_id as audio_native_id
 from mesh_models import PIXAL3D
 from pipelines import audio_cpp, audio_tools
 from model_catalog import AUDIO_VAE, CLIP, LORAS, VIDEO_VAE, unet_file
-from pipelines import background, video, picture, music, relayvsr, mesh, media
+from pipelines import background, video, picture, music, relayvsr, mesh, media, vision
 
 
 class H3Engine:
@@ -33,6 +33,7 @@ class H3Engine:
         self._relayvsr = None
         self._mesh = None
         self._background = None
+        self._vision = None
         self._cancel = False
         self.audio_cpp = AudioCppPool(audio_settings.audio_root, audio_settings.data / "audio_cpp",
             port=audio_settings.audio_cpp_port, threads=audio_settings.audio_cpp_threads,
@@ -138,6 +139,7 @@ class H3Engine:
         self.base = self.unet = self.family = None
         self._moss = self._music = self._relayvsr = self._mesh = None
         self._background = None
+        self._vision = None
         self._picture_model = self._picture_models = None
         self.mm.unload_all_models()
         gc.collect()
@@ -357,6 +359,10 @@ class H3Engine:
     def remove_background(self, *, model, **kwargs):
         self._prepare_task(("background", model))
         return background.remove_background(self, model=model, **kwargs)
+
+    def analyze_image(self, *, model, **kwargs):
+        self._prepare_task(("vision", model))
+        return vision.analyze_image(self, model=model, **kwargs)
 
     def speech_task(self, model, options):
         return ("audio_cpp", audio_native_id(model, options["speech_mode"]))

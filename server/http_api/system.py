@@ -12,6 +12,8 @@ from audio_tools_catalog import presets as audio_tools_presets
 from audio_catalog import SPEECH_MODELS, ASR_MODELS, LANGUAGES, OMNI_INSTRUCTION_GROUPS
 from job_forms.audio import base_options, media_upload
 from mesh_models import MESH_MODELS, PIXAL3D, mesh_model_info
+from vision_models import DEFAULT_MODEL as DEFAULT_VISION_MODEL, DEFAULT_TASK as DEFAULT_VISION_TASK
+from vision_models import MODELS as VISION_MODELS, TASKS as VISION_TASKS
 from model_catalog import (
     ASPECT_RATIOS,
     DEFAULT_LORAS,
@@ -63,6 +65,7 @@ async def health(request):
                     ("_picture_models", IMAGE_MODELS.get(getattr(worker.engine, "_picture_model", None), {}).get("label", "Picture model")),
                     ("_music", "MiniMax Music 3"),
                     ("_background", "BiRefNet v2"),
+                    ("_vision", "WeVisOne-VL"),
                     ("_relayvsr", "RelayVSR"),
                 )
                 if getattr(worker.engine, attr, None) is not None
@@ -107,6 +110,12 @@ async def presets(request):
     return web.json_response(
         {
             "audio_tools": tools,
+            "vision": {
+                "default_model": DEFAULT_VISION_MODEL,
+                "default_task": DEFAULT_VISION_TASK,
+                "models": [{"id": key, "label": model["label"]} for key, model in VISION_MODELS.items()],
+                "tasks": [{"id": key, "label": label} for key, label in VISION_TASKS.items()],
+            },
             "remove_background": {
                 "default_model": DEFAULT_BACKGROUND_MODEL,
                 "choices": [

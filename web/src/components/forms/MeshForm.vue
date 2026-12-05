@@ -27,7 +27,10 @@ async function reuse(job, { withSeed = true } = {}) {
   } catch (e) { error.value = e.message }
 }
 async function useAs3D(job) {
-  try { meshFile.value = await fileFrom(job.picture_url, job.picture) }
+  try {
+    meshFile.value = await fileFrom(job.picture_url, job.picture)
+    if (job.mode === 'vision') removeBackground.value = false
+  }
   catch (e) { error.value = e.message }
 }
 defineExpose({ reuse, useAs3D })

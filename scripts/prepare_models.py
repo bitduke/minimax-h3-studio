@@ -46,6 +46,7 @@ from model_catalog import (  # noqa: E402
 
 from image_models import IMAGE_FILES, IMAGE_CHECKSUMS
 import background_models as background
+import vision_models as vision
 from mesh_models import MESH_MODELS, MESH_SHARED, PIXAL3D, PIXAL_CAMERA, TRELLIS_INT8, TRELLIS_BF16, TRELLIS_REPO, TRELLIS_REVISION
 from audio_catalog import AUDIO_GROUPS, AUDIO_CHECKSUMS, audio_manifest
 from model_download import fetch_file
@@ -70,6 +71,7 @@ GROUPS = (
     "qwen-image",
     "ming-image",
     "birefnet-v2",
+    "wevisone-vl",
 )
 
 GROUPS = (*GROUPS, *AUDIO_GROUPS)
@@ -78,8 +80,12 @@ LORA_CHECKSUMS = {v["file"]: v["sha256"] for v in LORAS.values() if v.get("sha25
 BACKGROUND_SIZES = {model["file"]: model["size"] for model in background.MODELS.values()}
 BACKGROUND_CHECKSUMS = {model["file"]: model["sha256"] for model in background.MODELS.values()}
 MESH_CHECKSUMS = {model["file"]: model["sha256"] for model in MESH_MODELS.values() if "sha256" in model}
-CHECKSUMS = IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS | BACKGROUND_CHECKSUMS | MESH_CHECKSUMS
-REPO_REVISIONS = {background.REPO: background.REVISION, TRELLIS_REPO: TRELLIS_REVISION}
+VISION_CHECKSUMS = {model["file"]: model["sha256"] for model in vision.MODELS.values()}
+CHECKSUMS = (
+    IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS
+    | BACKGROUND_CHECKSUMS | MESH_CHECKSUMS | VISION_CHECKSUMS
+)
+REPO_REVISIONS = {background.REPO: background.REVISION, TRELLIS_REPO: TRELLIS_REVISION, vision.REPO: vision.REVISION}
 
 
 def manifest():
@@ -148,6 +154,10 @@ def manifest():
     items += [
         ("birefnet-v2", background.REPO, f"{background.FOLDER}/{name}", background.FOLDER, name)
         for name in BACKGROUND_SIZES
+    ]
+    items += [
+        ("wevisone-vl", vision.REPO, f"{vision.FOLDER}/{name}", vision.FOLDER, name)
+        for name in VISION_CHECKSUMS
     ]
     # A LoRA or FastH3 base belongs to its family too, so skipping "ref2va" also skips the ref2v ones.
     families = {
