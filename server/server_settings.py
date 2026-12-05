@@ -20,6 +20,7 @@ def _env_flag(name, default=False):
 HISTORY_KINDS = {
     "video": ("t2v", "i2v", "fl2v", "r2v", "upscale"),
     "image": ("t2i", "i2i"),
+    "remove_background": ("remove_background",),
     "music": ("t2m",),
     "3d": ("i23d",),
     "speech": ("tts",),

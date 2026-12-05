@@ -1,4 +1,4 @@
-import { PhCube, PhFilmStrip, PhImage, PhMusicNotes, PhTextT, PhUserFocus, PhMicrophone, PhTextAlignLeft, PhMicrophoneStage, PhWaveform } from '@phosphor-icons/vue'
+import { PhCube, PhFilmStrip, PhImage, PhMusicNotes, PhTextT, PhUserFocus, PhMicrophone, PhTextAlignLeft, PhMicrophoneStage, PhWaveform, PhScissors } from '@phosphor-icons/vue'
 
 // Navigation and form routing share one registry. New families add an entry here.
 export const generationModes = [
@@ -9,6 +9,7 @@ export const generationModes = [
   { id: 'flux-klein-4b', family: 'picture', imageModel: 'flux-klein-4b', group: 'IMAGE', label: 'FLUX.2 Klein 4B', model: '4-step · Generate & edit', hint: '4-step · Generate & edit', short: 'FL', icon: PhImage },
   { id: 'qwen-image-21-turbo', family: 'picture', imageModel: 'qwen-image-21-turbo', group: 'IMAGE', label: 'Qwen Image 2.1', model: '8-step Turbo · Generate & edit', hint: '8-step Turbo · Generate & edit', short: 'QW', icon: PhImage },
   { id: 'ming-image-02-design', family: 'picture', imageModel: 'ming-image-02-design', group: 'IMAGE', label: 'Ming Image 0.2 Design', model: '12-step · Generate & edit', hint: '12-step · Generate & edit', short: 'MI', icon: PhImage },
+  { id: 'remove_background', family: 'background', group: 'IMAGE', label: 'Remove background', model: 'BiRefNet v2', icon: PhScissors },
   { id: 't2m', family: 'music', group: 'AUDIO', label: 'Compose music', model: 'MiniMax Music 3', icon: PhMusicNotes },
   { id: 'cover', family: 'cover', group: 'AUDIO', label: 'Cover song', model: 'SoulX-Singer-SVC', icon: PhMicrophoneStage },
   { id: 'audio_edit', family: 'audio_edit', group: 'AUDIO', label: 'Edit audio', model: 'AuK-Flash', icon: PhWaveform },
@@ -30,6 +31,7 @@ export function initialMode() {
 export const historyTypes = {
   video: { kind: 'video', label: 'Videos', empty: 'Your generated videos and upscales will appear here.' },
   picture: { kind: 'image', label: 'Pictures', empty: 'Your generated pictures will appear here.' },
+  background: { kind: 'remove_background', label: 'Cutouts', empty: 'Your transparent cutouts will appear here.' },
   music: { kind: 'music', label: 'Music', empty: 'Your generated songs will appear here.' },
   cover: { kind: 'cover', label: 'Song covers', empty: 'Your song covers will appear here.' },
   audio_edit: { kind: 'audio_edit', label: 'Audio edits', empty: 'Your edited audio will appear here.' },

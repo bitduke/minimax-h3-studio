@@ -2,6 +2,7 @@
 
 from audio_catalog import model_info as audio_model_info
 from audio_tools_catalog import TOOLS, model_info as audio_tool_info
+from background_models import MODELS as BACKGROUND_MODELS
 
 from model_catalog import (
     LORAS,
@@ -43,6 +44,9 @@ def job_view(job, positions):
         view["models"] = stored or audio_tool_info(job["mode"], options)
     elif job["mode"] == "i23d":
         view["models"] = stored or pixal_model_info()
+    elif job["mode"] == "remove_background":
+        model = BACKGROUND_MODELS.get(job["image_model"])
+        view["models"] = stored or ({"unet": model["file"]} if model else None)
     elif job["mode"] in ("t2i", "i2i"):
         view["image_model"] = job["image_model"] or "moss"
         view["models"] = stored or image_model_info(view["image_model"], editing=job["mode"] == "i2i")

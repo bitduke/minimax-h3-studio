@@ -93,6 +93,7 @@ const maxRefVideos = ref(3)
 const strengthRange = ref([0, 2])
 const samplers = ref([])
 const picture = ref(null)
+const background = ref(null)
 const music = ref(null)
 const speech = ref(null)
 const asr = ref(null)
@@ -122,7 +123,7 @@ async function cancel(job) {
   refresh()
 }
 
-const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', t2m: 'song', cover: 'cover', audio_edit: 'edited audio' }
+const OUTPUT = { tts: 'speech', asr: 'transcript', i23d: '3D model', t2i: 'picture', i2i: 'picture', remove_background: 'cutout', t2m: 'song', cover: 'cover', audio_edit: 'edited audio' }
 
 async function remove(job) {
   const scene = job.prompt.match(/(?:integrated_multimodal_description|detailed_description):\s*([\s\S]*?)(\n\s*\n|$)/)
@@ -242,6 +243,7 @@ onMounted(async () => {
     strengthRange.value = p.lora_strength_range || [0, 2]
     samplers.value = p.samplers || []
     picture.value = p.image || null
+    background.value = p.remove_background || null
     mesh.value = p.mesh || null
     music.value = p.music || null
     audioTools.value = p.audio_tools || null
@@ -314,6 +316,7 @@ onUnmounted(() => {
         :strength-range="strengthRange"
         :samplers="samplers"
         :picture="picture"
+        :background="background"
         :music="music"
         :speech="speech"
         :asr="asr"
@@ -362,6 +365,7 @@ onUnmounted(() => {
           @use-voice="useInComposer('useAsVoice', $event)"
           @use-3d="useInComposer('useAs3D', $event)"
           @use-edit="useInComposer('useAsEdit', $event)"
+          @use-cutout="useInComposer('useAsCutout', $event)"
           @upscale="upscaleJob"
         />
       </div>

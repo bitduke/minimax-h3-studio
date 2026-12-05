@@ -210,7 +210,7 @@ else
     --exclude='*.safetensors' --exclude='*.gguf' --exclude='*.ckpt' \
     --exclude='*.pt' --exclude='*.pth' --exclude='*.onnx' \
     --include='/server/' --include='/server/**/' --include='/server/**.py' \
-    --include='/scripts/' --include='/scripts/*.py' --include='/scripts/prepare_docker_runtime.sh' \
+    --include='/scripts/' --include='/scripts/*.py' --include='/scripts/prepare_docker_runtime.sh' --include='/scripts/comfy-birefnet-v2.patch' \
     --include='/web/' --include='/web/index.html' --include='/web/vite.config.js' \
     --include='/web/package.json' --include='/web/package-lock.json' \
     --include='/web/public/***' --include='/web/src/***' --exclude='*' \

@@ -243,7 +243,9 @@ class Worker(threading.Thread):
             job_id,
             status="running",
             started_at=time.time(),
-            stage="preprocessing" if audio_cancel is not None else "encoding",
+            stage="preprocessing" if audio_cancel is not None else (
+                "loading" if job["mode"] == "remove_background" else "encoding"
+            ),
             progress=0.0,
         )
         last = {"t": 0.0}
@@ -303,6 +305,21 @@ class Worker(threading.Thread):
                     thumb=thumb,
                     result=result,
                     finished_at=time.time(),
+                )
+                log.info("job %s done %s", job_id, result)
+                return
+            if job["mode"] == "remove_background":
+                picture = f"{job_id}.png"
+                result = self.engine.remove_background(
+                    model=job["image_model"],
+                    source_path=self.settings.uploads / job["image"],
+                    image_path=self.settings.pictures / picture,
+                    thumb_path=self.settings.thumbs / thumb,
+                    on_progress=on_progress,
+                )
+                self.store.update(
+                    job_id, status="done", stage="done", progress=1.0,
+                    picture=picture, thumb=thumb, result=result, finished_at=time.time(),
                 )
                 log.info("job %s done %s", job_id, result)
                 return

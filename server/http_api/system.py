@@ -7,6 +7,7 @@ import tempfile
 from aiohttp import web
 from engine_errors import MemoryPressure, QueueBusy
 from image_models import IMAGE_MODELS, picture_size
+from background_models import DEFAULT_MODEL as DEFAULT_BACKGROUND_MODEL, MODELS as BACKGROUND_MODELS
 from audio_tools_catalog import presets as audio_tools_presets
 from audio_catalog import SPEECH_MODELS, ASR_MODELS, LANGUAGES, OMNI_INSTRUCTION_GROUPS
 from job_forms.audio import base_options, media_upload
@@ -61,6 +62,7 @@ async def health(request):
                     ("_picture_models", IMAGE_MODELS.get(getattr(worker.engine, "_picture_model", None), {}).get("label", "Picture model")),
                     ("_music", "MiniMax Music 3"),
                     ("_pixal", "Pixal3D"),
+                    ("_background", "BiRefNet v2"),
                     ("_relayvsr", "RelayVSR"),
                 )
                 if getattr(worker.engine, attr, None) is not None
@@ -105,6 +107,13 @@ async def presets(request):
     return web.json_response(
         {
             "audio_tools": tools,
+            "remove_background": {
+                "default_model": DEFAULT_BACKGROUND_MODEL,
+                "choices": [
+                    {"id": key, "label": model["label"], "description": model["description"]}
+                    for key, model in BACKGROUND_MODELS.items()
+                ],
+            },
             "resolutions": [
                 {
                     "id": k,

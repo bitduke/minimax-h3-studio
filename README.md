@@ -5,6 +5,7 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 - **Text to video**, **image to video** (first frame, or first + last frame) and **references to video** (up to 6 images and 3 videos; a reference video passes on its motion, camera, scene and sound).
 - Turbo LoRAs from [larryvrh](https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora) (4 steps) and [Pika H3 Flex](https://huggingface.co/Pika-Labs/Pika-H3-Flex) (6 steps), optionally with training-free sparse attention, plus FastVideo's FastH3 bases, selectable per job; the base model follows the mode automatically.
 - **Picture generation and editing** with [MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image), [FLUX.2 Klein 4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) (4 steps), [Qwen Image 2.1 Turbo](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) (8 steps) and [Ming Image 0.2 Design](https://huggingface.co/Comfy-Org/Ming-Image) (12 steps). Klein, Qwen and Ming edit input images. A finished picture goes into editing, video or 3D with one click.
+- **Background removal** with [BiRefNet v2](https://huggingface.co/Comfy-Org/BiRefNet-v2) outputs a transparent PNG at the original image size.
 - **Image to 3D** with [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D): a single image becomes a textured GLB, with interactive rotation/zoom and download.
 - **Speech and transcription** through native [audio.cpp](https://github.com/0xShug0/audio.cpp) CUDA server: Qwen3-TTS, VoxCPM2 and OmniVoice for generation/cloning/design; Qwen3-ASR for uploaded audio/video transcription and supported subtitle exports.
 - **Music generation** with [MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3): songs up to 5 minutes from a caption and lyrics.
@@ -24,6 +25,8 @@ On an RTX 4090 a 5-second clip with sound takes about 30–45 s at 544p and 65�
 Studio runs in Docker on an x86-64 Linux machine with an NVIDIA GPU. The GPU host needs Docker with Buildx, NVIDIA Container Toolkit, and an NVIDIA driver that supports CUDA 12.8 or newer. The image supplies the CUDA 12.8 runtime, CUDA PyTorch, headless ComfyUI, comfy_kitchen, FFmpeg, audio.cpp, SoulX and AuK. The build downloads runtime software. Checkpoints are mounted separately.
 
 The image compiles CUDA kernels for RTX 40 series GPUs (compute capability 8.9) by default. Set `--build-arg CUDA_ARCHS` with the target GPU capability without the dot when building for another GPU, such as `86` for RTX 30 series. When using `deploy.sh`, set `H3_CUDA_ARCHS` instead.
+
+The Docker build applies the pinned BiRefNet v2 runtime changes from [ComfyUI PR #18240](https://github.com/Comfy-Org/ComfyUI/pull/18240) and its loader prerequisite to the CUDA 12.8 ComfyUI pin. It uses the headless background removal nodes.
 
 ### Quick start
 
@@ -138,6 +141,10 @@ Submitting a job with a missing model returns HTTP 409 with a link to Models. On
 | `trellis_2_texture_vae_bf16` (3D texture VAE) | `vae` | Comfy-Org/Pixal3D | 0.88 GB |
 | `moge_2_vitl_normal_fp16` (3D camera estimation) | `geometry_estimation` | Comfy-Org/MoGe | 0.62 GB |
 | `birefnet` (3D background removal) | `background_removal` | Comfy-Org/BiRefNet | 0.41 GB |
+| BiRefNet v2 DIS5K, COD and HRSOD (BF16) | `background_removal` | Comfy-Org/BiRefNet-v2 | 596 MiB each |
+| BiRefNet v2 DIS5K Lite (BF16) | `background_removal` | Comfy-Org/BiRefNet-v2 | 68 MiB |
+
+Under **Models → Image → BiRefNet v2**, download any variant individually. Studio verifies the SHA-256 of each download and saves the checkpoint under the `/models/comfyui/background_removal` mount. The [model card](https://huggingface.co/Comfy-Org/BiRefNet-v2) lists the DINOv3 license and describes the variants.
 
 The Klein and Qwen Turbo additions require approximately **31.1 GiB (33.4 GB)** in total. Table sizes are approximate binary gigabytes. Klein files are stored under `split_files/` in its Hugging Face repository; its VAE is saved as `flux2-vae-klein.safetensors` to preserve any pre-existing `flux2-vae.safetensors`; the downloader maps them into ComfyUI's normal model folders. Only the distilled `flux-2-klein-4b` and standalone Qwen Turbo checkpoint are downloaded; the full-step Base models, extracted Turbo LoRA and optional prompt-enhancement encoders are excluded.
 
@@ -158,6 +165,7 @@ The models are under their own licenses (MiniMax-H3 Community License for the ba
 | Picture / FLUX.2 Klein 4B | distilled 4-step Klein | prompt; optional input images for editing |
 | Picture / Qwen Image 2.1 Turbo | 8-step Turbo int8 | prompt; optional input images for editing |
 | Picture / Ming Image 0.2 Design | 12-step Design int8 | prompt; optional input images for editing (up to 8) |
+| Image / Remove background | BiRefNet v2 | one image; outputs a transparent PNG |
 | Music | MiniMax Music 3 | caption, optional lyrics, maximum length (no video) |
 | Image to 3D | Pixal3D | one image; textured GLB output |
 

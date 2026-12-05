@@ -14,6 +14,7 @@ from model_provision import ModelRequired
 from job_forms.video import video_fields
 from job_forms.media import music_fields
 from job_forms.picture import image_fields
+from job_forms.background import background_fields
 from job_forms.mesh import mesh_fields
 from job_forms.audio import speech_fields, asr_fields
 from job_forms.audio_tools import cover_fields, edit_fields
@@ -21,6 +22,7 @@ from job_forms.audio_tools import cover_fields, edit_fields
 BUILDERS = {
     "video": video_fields,
     "image": image_fields,
+    "remove_background": background_fields,
     "music": music_fields,
     "3d": mesh_fields,
     "speech": speech_fields,
@@ -34,6 +36,8 @@ def common_fields(form):
     kind = form.get("kind") or "video"
     if kind not in BUILDERS:
         raise ValueError(f"unknown kind {kind}")
+    if kind == "remove_background":
+        return kind, {"prompt": "Remove background"}
     default_prompts = {"3d": "Pixal3D image to 3D", "asr": "Transcription",
                        "cover": "Song cover", "audio_edit": "Audio edit"}
     prompt = (form.get("prompt") or default_prompts.get(kind, "")).strip()

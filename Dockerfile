@@ -55,6 +55,8 @@ RUN --mount=type=cache,id=studio-comfy-uv,target=/root/.cache/uv \
 FROM comfy-python AS comfy
 RUN --mount=type=bind,from=kitchen,source=/wheels,target=/wheels \
     uv pip install --no-cache --python /opt/studio-venv/bin/python /wheels/comfy_kitchen-*.whl
+RUN --mount=type=bind,source=scripts/comfy-birefnet-v2.patch,target=/tmp/comfy-birefnet-v2.patch \
+    git -C /opt/ComfyUI apply /tmp/comfy-birefnet-v2.patch
 
 FROM base AS studio
 ENV PATH=/opt/studio-venv/bin:$PATH \

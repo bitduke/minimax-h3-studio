@@ -8,6 +8,7 @@ const props = defineProps({
   src: { type: String, required: true },
   alt: { type: String, default: '' },
   filename: { type: String, required: true },
+  transparent: Boolean,
 })
 
 const dialog = ref(null)
@@ -26,6 +27,7 @@ function close() {
   <!-- Keep the image outside any <a> or <button> so iOS Safari offers "Save to Photos" on long press. -->
   <img
     class="picture"
+    :class="{ checkerboard: transparent }"
     :src="src"
     :alt="alt"
     loading="lazy"
@@ -53,7 +55,7 @@ function close() {
         </div>
       </div>
       <div class="lightbox-stage" @click.self="close">
-        <img class="lightbox-img" :src="src" :alt="alt" />
+        <img class="lightbox-img" :class="{ checkerboard: transparent }" :src="src" :alt="alt" />
       </div>
     </div>
   </dialog>
@@ -98,5 +100,8 @@ function close() {
   border-radius: 6px;
   -webkit-touch-callout: default;
   user-select: auto;
+}
+.checkerboard {
+  background: repeating-conic-gradient(#d2d4d7 0% 25%, #f5f6f7 0% 50%) 0 0 / 20px 20px;
 }
 </style>

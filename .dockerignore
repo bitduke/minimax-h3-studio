@@ -10,6 +10,7 @@
 !scripts/prepare_audio_runtime.py
 !scripts/prepare_audio_tools.py
 !scripts/prepare_docker_runtime.sh
+!scripts/comfy-birefnet-v2.patch
 !scripts/prepare_models.py
 !web/
 !web/index.html

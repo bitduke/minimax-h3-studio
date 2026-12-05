@@ -46,6 +46,7 @@ from model_catalog import (  # noqa: E402
 )
 
 from image_models import IMAGE_FILES, IMAGE_CHECKSUMS
+import background_models as background
 from audio_catalog import AUDIO_GROUPS, AUDIO_CHECKSUMS, audio_manifest
 from model_download import fetch_file
 
@@ -65,12 +66,15 @@ GROUPS = (
     "klein",
     "qwen-image",
     "ming-image",
+    "birefnet-v2",
 )
 
 GROUPS = (*GROUPS, *AUDIO_GROUPS)
 # Pinned hashes of the LoRAs that publish one (verified after download and on existing files).
 LORA_CHECKSUMS = {v["file"]: v["sha256"] for v in LORAS.values() if v.get("sha256")}
-CHECKSUMS = IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS
+BACKGROUND_SIZES = {model["file"]: model["size"] for model in background.MODELS.values()}
+BACKGROUND_CHECKSUMS = {model["file"]: model["sha256"] for model in background.MODELS.values()}
+CHECKSUMS = IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS | BACKGROUND_CHECKSUMS
 
 
 def manifest():
@@ -134,6 +138,10 @@ def manifest():
         ("pixal3d", repo, f"{sub}/{name}", sub, name) for repo, sub, name in PIXAL_FILES
     ]
     items += IMAGE_FILES
+    items += [
+        ("birefnet-v2", background.REPO, f"{background.FOLDER}/{name}", background.FOLDER, name)
+        for name in BACKGROUND_SIZES
+    ]
     # A LoRA or FastH3 base belongs to its family too, so skipping "ref2va" also skips the ref2v ones.
     families = {
         lora[k]: lora["family"]
@@ -179,7 +187,8 @@ def asset_urls(item, *, hf_endpoint=None):
     _, repo, path, _, _, _ = item
     if repo.startswith("https://"):
         return [repo]
-    urls = [hf_url(repo, path, endpoint=hf_endpoint)]
+    revision = background.REVISION if repo == background.REPO else "main"
+    urls = [hf_url(repo, path, revision, endpoint=hf_endpoint)]
     if hf_endpoint is None and (os.environ.get("H3_MODEL_SOURCE") or "").lower() == "modelscope":
         urls.insert(0, f"https://www.modelscope.cn/models/{repo}/resolve/master/{path}")
     return urls

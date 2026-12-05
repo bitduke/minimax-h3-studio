@@ -10,13 +10,15 @@ import ModelPreview from './ModelPreview.vue'
 import TranscriptResult from './TranscriptResult.vue'
 import { shortModel } from '../models'
 import { promptCategoryForMode } from '../composables/useSavedPrompts'
-import { PhBookmarkSimple, PhCube, PhArrowCounterClockwise, PhDownloadSimple, PhFilmStrip, PhImage, PhMusicNotes, PhSpeakerHigh, PhStop, PhTrash, PhUserFocus, PhWarningCircle } from '@phosphor-icons/vue'
+import { PhBookmarkSimple, PhCube, PhArrowCounterClockwise, PhDownloadSimple, PhFilmStrip, PhImage, PhMusicNotes, PhScissors, PhSpeakerHigh, PhStop, PhTrash, PhUserFocus, PhWarningCircle } from '@phosphor-icons/vue'
 
 const props = defineProps({ job: Object, now: Number, upscale: Object })
-const emit = defineEmits(['cancel', 'remove', 'reuse', 'save-prompt', 'use-ref', 'use-frame', 'use-audio', 'use-3d', 'use-edit', 'use-voice', 'upscale'])
+const emit = defineEmits(['cancel', 'remove', 'reuse', 'save-prompt', 'use-ref', 'use-frame', 'use-audio', 'use-3d', 'use-edit', 'use-cutout', 'use-voice', 'upscale'])
 
 const STAGES = { preprocessing: 'Preparing audio', synthesizing: 'Generating speech', transcribing: 'Transcribing audio', loading: 'Loading model', composing: 'Writing the song', encoding: 'Reading the prompt', sampling: 'Generating picture and sound', decoding: 'Decoding video', saving: 'Saving file', reading: 'Reading the video', upscaling: 'Upscaling', separating: 'Separating lead vocal', pitch: 'Reading the melody', converting: 'Converting the singing voice', editing: 'Editing the audio', mixing: 'Mixing the cover' }
-const MODES = { tts: 'Speech', asr: 'Transcription', i23d: '3D', t2v: 'Text', i2v: 'First frame', fl2v: 'First + last', r2v: 'Reference', t2i: 'Picture', i2i: 'Image edit', t2m: 'Music', upscale: 'Upscale', cover: 'Song cover', audio_edit: 'Audio edit' }
+const MODES = { tts: 'Speech', asr: 'Transcription', i23d: '3D', t2v: 'Text', i2v: 'First frame', fl2v: 'First + last', r2v: 'Reference', t2i: 'Picture', i2i: 'Image edit', remove_background: 'Cutout', t2m: 'Music', upscale: 'Upscale', cover: 'Song cover', audio_edit: 'Audio edit' }
+const CUTOUT_STAGES = { reading_image: 'Reading image', segmenting: 'Removing background' }
+const CUTOUT_SPANS = { loading: [0, .15], reading_image: [.15, .25], segmenting: [.25, .90], saving: [.90, 1] }
 
 // Sampling dominates the run time, so it gets most of the bar.
 const SPANS = { loading: [0, 0], encoding: [0, 0.05], sampling: [0.05, 0.86], decoding: [0.86, 0.98], saving: [0.98, 1] }
@@ -30,7 +32,8 @@ const UPSCALE_SPANS = { loading: [0, 0], reading: [0, 0.03], upscaling: [0.03, 0
 const is3D = computed(() => props.job.mode === 'i23d')
 const MESH_STAGES = { preprocessing: 'Preparing the object', structure: 'Generating structure', shape: 'Generating shape', shape_detail: 'Refining geometry', texture: 'Generating materials', meshing: 'Baking textures' }
 const MESH_SPANS = { loading: [0, 0], preprocessing: [0, .08], structure: [.08, .18], shape: [.18, .35], shape_detail: [.35, .62], texture: [.62, .85], meshing: [.85, .99], saving: [.99, 1] }
-const isPicture = computed(() => ['t2i', 'i2i'].includes(props.job.mode))
+const isCutout = computed(() => props.job.mode === 'remove_background')
+const isPicture = computed(() => isCutout.value || ['t2i', 'i2i'].includes(props.job.mode))
 const isSpeech = computed(() => props.job.mode === 'tts')
 const isASR = computed(() => props.job.mode === 'asr')
 const isNativeAudio = computed(() => isSpeech.value || isASR.value)
@@ -56,7 +59,7 @@ const isUpscale = computed(() => props.job.mode === 'upscale')
 const canSavePrompt = computed(() => !!promptCategoryForMode(props.job.mode) && !!props.job.prompt?.trim())
 const overall = computed(() => {
   if (isAudioTool.value) return props.job.progress || 0
-  const spans = is3D.value ? MESH_SPANS : isPicture.value ? PICTURE_SPANS : isMusic.value ? MUSIC_SPANS
+  const spans = isCutout.value ? CUTOUT_SPANS : is3D.value ? MESH_SPANS : isPicture.value ? PICTURE_SPANS : isMusic.value ? MUSIC_SPANS
     : isUpscale.value ? UPSCALE_SPANS : SPANS
   const span = spans[props.job.stage]
   return span ? span[0] + (span[1] - span[0]) * (props.job.progress || 0) : 0
@@ -132,6 +135,7 @@ onBeforeUnmount(() => observer?.disconnect())
         v-else-if="job.status === 'done' && job.picture_url"
         :src="job.picture_url"
         :alt="job.prompt"
+        :transparent="isCutout"
         :filename="`${job.image_model || 'moss'}_${job.id}.png`"
       />
       <video
@@ -147,7 +151,7 @@ onBeforeUnmount(() => observer?.disconnect())
         <div class="state">
           <template v-if="job.status === 'running'">
             <span class="rec"><i />REC</span>
-            <span class="stage">{{ (is3D && MESH_STAGES[job.stage]) || STAGES[job.stage] || job.stage }}</span>
+            <span class="stage">{{ (isCutout && CUTOUT_STAGES[job.stage]) || (is3D && MESH_STAGES[job.stage]) || STAGES[job.stage] || job.stage }}</span>
             <span class="track" :class="{ indeterminate: isNativeAudio }"><span :style="{ transform: `scaleX(${overall})` }" /></span>
           </template>
           <span v-else-if="job.status === 'queued'" class="stage">Queued, #{{ job.queue_position }}</span>
@@ -189,7 +193,7 @@ onBeforeUnmount(() => observer?.disconnect())
       </details>
 
       <footer class="foot">
-        <span class="meta mono" :title="`seed ${job.seed}`">{{ [job.preset, created].filter(Boolean).join(' · ') }}</span>
+        <span class="meta mono" :title="job.seed == null ? undefined : `seed ${job.seed}`">{{ [job.preset, created].filter(Boolean).join(' · ') }}</span>
         <ActionStrip class="actions">
           <button v-if="job.status === 'queued' || job.status === 'running'" class="btn danger small" @click="emit('cancel', job)">
             <PhStop :size="13" weight="fill" />Cancel
@@ -208,7 +212,7 @@ onBeforeUnmount(() => observer?.disconnect())
               <PhDownloadSimple :size="14" />
             </a>
             <MediaShareButton v-if="job.picture_url" :url="job.picture_url" :filename="`${job.image_model || 'moss'}_${job.id}.png`" mime="image/png" label="Save" />
-            <button v-if="isASR" class="btn small" @click="emit('reuse', job, false)"><PhArrowCounterClockwise :size="14" />Reuse</button>
+            <button v-if="isASR || isCutout" class="btn small" @click="emit('reuse', job, false)"><PhArrowCounterClockwise :size="14" />Reuse</button>
             <ReuseMenu v-else-if="!isUpscale" :seed="job.seed" @select="(withSeed) => emit('reuse', job, withSeed)" />
             <VideoExport v-if="job.status === 'done' && job.video_url" :job="job" />
             <button v-if="isSpeech && job.audio_url && job.duration <= 30" class="btn small" @click="emit('use-voice', job)"><PhSpeakerHigh :size="14" />Clone voice</button>
@@ -216,6 +220,7 @@ onBeforeUnmount(() => observer?.disconnect())
               <PhFilmStrip :size="14" />Video
             </button>
             <template v-if="job.picture_url">
+              <button v-if="!isCutout" class="btn small" title="Remove the background from this picture" @click="emit('use-cutout', job)"><PhScissors :size="14" />Cutout</button>
               <button class="btn small" title="Edit this picture with Klein or Qwen" @click="emit('use-edit', job)"><PhImage :size="14" />Edit</button>
               <button class="btn small" title="Turn this picture into a 3D model" @click="emit('use-3d', job)"><PhCube :size="14" />3D</button>
               <button class="btn small" title="Use as a reference image" @click="emit('use-ref', job)"><PhUserFocus :size="14" />Reference</button>
