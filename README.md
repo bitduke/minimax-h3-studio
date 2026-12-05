@@ -6,7 +6,7 @@ A self-hosted web studio for [MiniMax-H3](https://huggingface.co/Comfy-Org/MiniM
 - Turbo LoRAs from [larryvrh](https://huggingface.co/larryvrh/MiniMax-H3-Turbo-Lora) (4 steps) and [Pika H3 Flex](https://huggingface.co/Pika-Labs/Pika-H3-Flex) (6 steps), optionally with training-free sparse attention, plus FastVideo's FastH3 bases, selectable per job; the base model follows the mode automatically.
 - **Picture generation and editing** with [MOSS-Image](https://huggingface.co/Comfy-Org/MOSS-Image), [FLUX.2 Klein 4B](https://huggingface.co/Comfy-Org/Flux-2-Klein-4B) (4 steps), [Qwen Image 2.1 Turbo](https://huggingface.co/Comfy-Org/Qwen-Image-2.1) (8 steps) and [Ming Image 0.2 Design](https://huggingface.co/Comfy-Org/Ming-Image) (12 steps). Klein, Qwen and Ming edit input images. A finished picture goes into editing, video or 3D with one click.
 - **Background removal** with [BiRefNet v2](https://huggingface.co/Comfy-Org/BiRefNet-v2) outputs a transparent PNG at the original image size.
-- **Image to 3D** with [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D): a single image becomes a textured GLB, with interactive rotation/zoom and download.
+- **Image to 3D** with [Pixal3D](https://huggingface.co/Comfy-Org/Pixal3D) and [TRELLIS.2](https://huggingface.co/Comfy-Org/TRELLIS.2): a single image becomes a textured GLB, with interactive rotation/zoom and download.
 - **Speech and transcription** through native [audio.cpp](https://github.com/0xShug0/audio.cpp) CUDA server: Qwen3-TTS, VoxCPM2 and OmniVoice for generation/cloning/design; Qwen3-ASR for uploaded audio/video transcription and supported subtitle exports.
 - **Music generation** with [MiniMax Music 3](https://huggingface.co/Comfy-Org/MiniMax-Music-3): songs up to 5 minutes from a caption and lyrics.
 - **Upscaling** finished videos 2× with [RelayVSR](https://huggingface.co/Comfy-Org/RelayVSR), keeping their sound.
@@ -136,6 +136,7 @@ Submitting a job with a missing model returns HTTP 409 with a link to Models. On
 | `relayvsr_x2_lightx2v_int8_convrot` (RelayVSR 2×) | `diffusion_models` | Comfy-Org/RelayVSR | 4.8 GB |
 | `relayvsr_flash_vae_x2_fp32` (RelayVSR decoder) | `vae` | Comfy-Org/RelayVSR | 0.12 GB |
 | `pixal3d_int8_convrot` (image to 3D) | `diffusion_models` | Comfy-Org/Pixal3D | 5.2 GB |
+| `trellis_2_int8_convrot`, `trellis_2_bf16` (image to 3D) | `diffusion_models` | Comfy-Org/TRELLIS.2 | 4.89 GiB / 9.63 GiB |
 | `dino_v3_L_naf_fp32` (3D image encoder) | `clip_vision` | Comfy-Org/Pixal3D | 1.1 GB |
 | `trellis_2_shape_vae_bf16` (3D shape VAE) | `vae` | Comfy-Org/Pixal3D | 1.0 GB |
 | `trellis_2_texture_vae_bf16` (3D texture VAE) | `vae` | Comfy-Org/Pixal3D | 0.88 GB |
@@ -167,7 +168,7 @@ The models are under their own licenses (MiniMax-H3 Community License for the ba
 | Picture / Ming Image 0.2 Design | 12-step Design int8 | prompt; optional input images for editing (up to 8) |
 | Image / Remove background | BiRefNet v2 | one image; outputs a transparent PNG |
 | Music | MiniMax Music 3 | caption, optional lyrics, maximum length (no video) |
-| Image to 3D | Pixal3D | one image; textured GLB output |
+| Image to 3D | Pixal3D or TRELLIS.2 (INT8 / BF16) | one image; textured GLB output |
 
 Prompts are edited in three sections: picture, sound and music. Reference mode builds the official ref2va prompt layout (subject definitions, summary, retention) from the images and their descriptions; refer to them as `<Subject 1>`, `<Subject 2>`... Switch to the raw prompt view to see or edit the full text. Job cards show the first lines of the prompt; long prompts expand with Show more.
 
@@ -278,7 +279,7 @@ For ASR, use `kind=asr`, `audio_model` (`qwen3_asr`), `media`, optional `languag
 
 Healthy consecutive jobs reuse their model objects and warm GPU weights; there is no idle timer that clears the cache. Before each job, `runtime_memory.py` checks ComfyUI's available memory (including reusable allocator cache) against its native minimum inference headroom. With enough space, managed video/image/music/upscale tasks keep resident weights and let DynamicVRAM size allocations per node. Under pressure, ComfyUI offloads only as much as needed, then falls back to a full GPU offload. If headroom is still unavailable, the job fails before model loading.
 
-Changing the image model or video base releases only the old model family and its clones. Entering audio.cpp or Pixal3D releases ComfyUI GPU weights because they also allocate outside DynamicVRAM; CPU model objects remain cached. Pixal3D still frees GPU weights before meshing.
+Changing the image model or video base releases only the old model family and its clones. Entering audio.cpp or 3D generation releases ComfyUI GPU weights because these pipelines also allocate outside DynamicVRAM. CPU model objects remain cached, and 3D jobs free GPU weights before meshing.
 
 Before returning from audio.cpp to ComfyUI, the worker explicitly unloads the native model. If its private CUDA context/cache still leaves insufficient execution headroom, the owned child process is stopped. Audio cancellation also terminates only that owned child; the next request starts a clean server.
 
@@ -304,21 +305,21 @@ Measured on the RTX 4090 at 1024×1024 with seed 42: Klein generation about 4.3 
 
 API: `POST /api/jobs` with `kind=image`, `image_model` (`moss`, `flux-klein-4b`, `qwen-image-21-turbo`, `ming-image-02-design`), `prompt`, optional `seed`, and an aspect ratio for generation. Add repeatable `ref_image` files (or a single `image`) to create an edit (`mode=i2i`); otherwise the mode is `t2i`. Qwen and Ming edits follow the first reference with `aspect_ratio=image`. References are kept around one megapixel and editing uses text instructions.
 
-### Image to 3D (Pixal3D)
+### Image to 3D
 
-Choose **Image to 3D** in the left navigation, upload a clear image of a single object, and generate. A finished picture's **3D** button sends it into this form. The model reconstructs geometry and PBR materials; the result card offers **Explore in 3D** (drag to rotate, scroll to zoom) and **GLB** download. The viewer loads on click so video jobs do not load the 3D renderer.
+Choose **Image to 3D** in the left navigation and select Pixal3D, TRELLIS.2 INT8 or TRELLIS.2 BF16. Upload a clear image of a single object, or send a finished picture to the form using its **3D** button. The result card offers **Explore in 3D** (drag to rotate, scroll to zoom) and **GLB** download.
 
-The headless pipeline uses ComfyUI's native `Pixal3DConditioning` and TRELLIS.2 stages, based on the [official single-image workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/3d_pixal3d_trellis2_image_to_model.json): BiRefNet foreground mask → crop/pad 1.1 → MoGe field-of-view estimation → DINOv3 conditioning → structure (12 steps), shape (20), shape refinement (12), texture (12). Sampling is euler, cfg 7.5 for structure/shape and 1 for texture, structure shift 5, with the template's CFG overrides/rescaling. One job seed controls all four passes. Geometry defaults to 1024 (1536 optional), textures to 2K (1K/4K optional); mesh post-processing runs the official solid remesh at 768 (fill 20, band 1, smooth 20), decimates to at most 100k triangles, unwraps UVs and bakes base color, metallic and roughness maps from the original surface. Solid remeshing is essential: direct decimation of the decoded surface retained holes and overlapping shells. The optional normal-map/AO branches are omitted. This is the single-image model; multiview weights are not loaded.
+Both models use the native nodes from the [official single-image workflow](https://github.com/Comfy-Org/workflow_templates/blob/main/templates/3d_pixal3d_trellis2_image_to_model.json). They use BiRefNet for the foreground mask, crop and pad it by 1.1, then condition on DINOv3 features. Pixal3D also estimates the camera field of view with MoGe. The sampler runs 12 structure, 20 shape, 12 shape refinement and 12 texture steps with Euler and the template's CFG overrides, rescaling and structure shift. One job seed controls all four passes. Geometry defaults to 1024 (1536 optional) and textures to 2K (1K/4K optional). Studio runs solid remeshing at 768 (fill 20, band 1, smooth 20), decimates to at most 100k triangles, unwraps UVs and bakes base color, metallic and roughness from the decoded surface.
 
-Requires a ComfyUI version containing `nodes_trellis2.py`, `nodes_moge.py`, `nodes_bg_removal.py` and the native mesh nodes. Models load lazily and run on the existing FIFO worker. Video models are moved off the GPU before mesh processing; `/api/unload` also drops the Pixal3D models. No additional custom nodes or ONNX background-removal model are needed.
+The Docker image's pinned headless ComfyUI already includes the required TRELLIS.2, MoGe, background removal and mesh nodes. The FIFO worker loads checkpoints lazily, shares the encoder and VAEs across choices, and keeps one 3D diffusion checkpoint cached. `/api/unload` drops the 3D cache.
 
-Open **Models** and download Pixal3D.
+Open **Models → 3D → TRELLIS.2** to download either precision. Studio verifies the diffusion weights against the official SHA-256 and stores them on the existing `/models/comfyui` mount. Pixal3D installations already have the required DINOv3 encoder, shape and texture VAEs, and BiRefNet checkpoint. Those four files are shared across all three choices. MoGe belongs to Pixal3D only.
 
 Measured on the RTX 4090 with the zebra picture: 1024 geometry / 2K texture, including the solid remesh, took 20 s including first load (10.5 MB GLB, 99,990 triangles). Geometry inspection after welding UV seams found **zero open boundary edges and zero non-manifold edges**; direct decimation had left 14,891 boundary edges. Consecutive 3D jobs and a following FastH3 video job completed normally. Runtime depends on the object and mesh complexity.
 
 The Pixal3D bundle takes approximately 9.3 GB and includes `pixal3d_int8_convrot`, DINOv3, TRELLIS.2 shape/texture VAEs, MoGe and BiRefNet. The Models page lists the files in the bundle.
 
-API: `POST /api/jobs` with multipart `kind=3d`, required `image`, optional `seed`, `mesh_resolution` (1024/1536), `texture_size` (1024/2048/4096), `remove_background` (true/false, default true), and an optional `prompt` label. Turn background removal off for an already transparent PNG; its alpha channel supplies the mask. Jobs have mode `i23d`, persist options in `mesh_options`, and expose the finished file through `model_3d_url` under `/files/models3d/`. Their result records timings, face/vertex counts and model names.
+API: `POST /api/jobs` with multipart `kind=3d`, required `image`, optional `mesh_model` (`pixal3d` by default, `trellis2-int8`, or `trellis2-bf16`), `seed`, `mesh_resolution` (1024/1536), `texture_size` (1024/2048/4096), `remove_background` (true/false, default true), and `prompt` for a custom label. Turn background removal off for an already transparent PNG to use its alpha channel as the mask. Jobs have mode `i23d` and expose the selected `mesh_model` and finished `model_3d_url`. Their result records timings, face/vertex counts and model names.
 
 ![Pixal3D image-to-3D mode](doc/screenshots/3d.webp)
 
@@ -327,7 +328,7 @@ API: `POST /api/jobs` with multipart `kind=3d`, required `image`, optional `seed
 
 `server/app.py` only assembles the aiohttp application and starts the service. `server_settings.py` reads environment variables and owns the data paths; each application receives its own settings instead of mutating module globals. HTTP handlers are grouped under `http_api/`, multipart form builders under `job_forms/`, file validation/storage in `job_uploads.py`, job serialization in `job_views.py`, and the FIFO worker in `job_worker.py`. SQLite persistence remains in `h3_jobs.py`.
 
-`model_catalog.py` is the standard-library-only video/shared registry; `image_models.py` separately owns picture model choices, capabilities, defaults and checksum-pinned downloads. The model downloader imports it directly. `h3_engine.py` owns ComfyUI bootstrap, model caches, VRAM lifecycle and cancellation; the individual video, picture, music, RelayVSR and Pixal3D implementations live in `pipelines/`, alongside shared media helpers. GPU libraries are imported when a pipeline runs, after ComfyUI bootstrap. Add new model choices in the catalog, and new task-family pipelines separately from HTTP handling.
+`model_catalog.py` is the standard-library-only video/shared registry. `image_models.py` owns picture choices, and `mesh_models.py` owns the image-to-3D catalog. The model downloader imports the catalogs directly. `h3_engine.py` owns ComfyUI bootstrap, model caches, VRAM lifecycle and cancellation. The video, picture, music, RelayVSR and 3D implementations live in `pipelines/` and import GPU libraries after bootstrap.
 
 Run backend regression tests with the project's configured Python interpreter: `python -m unittest discover -s tests -v`. The tests use the real application factory with isolated settings and a stub engine, covering submission validation, task-family history, cancellation/deletion/upscaling, and dispatch to every pipeline.
 

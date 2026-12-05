@@ -3,6 +3,7 @@
 from audio_catalog import model_info as audio_model_info
 from audio_tools_catalog import TOOLS, model_info as audio_tool_info
 from background_models import MODELS as BACKGROUND_MODELS
+from mesh_models import PIXAL3D, mesh_model_info
 
 from model_catalog import (
     LORAS,
@@ -10,7 +11,6 @@ from model_catalog import (
     image_model_info,
     music_model_info,
     upscale_model_info,
-    pixal_model_info,
 )
 
 
@@ -43,7 +43,8 @@ def job_view(job, positions):
         view["reference_audio_url"] = f"/files/uploads/{reference}" if reference else None
         view["models"] = stored or audio_tool_info(job["mode"], options)
     elif job["mode"] == "i23d":
-        view["models"] = stored or pixal_model_info()
+        view["mesh_model"] = (job["mesh_options"] or {}).get("mesh_model", PIXAL3D)
+        view["models"] = stored or mesh_model_info(view["mesh_model"])
     elif job["mode"] == "remove_background":
         model = BACKGROUND_MODELS.get(job["image_model"])
         view["models"] = stored or ({"unet": model["file"]} if model else None)

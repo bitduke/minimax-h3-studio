@@ -3,28 +3,6 @@
 import math
 from image_models import (IMAGE, IMAGE_AREA, MOSS_REPO, MOSS_UNET, MOSS_CLIP, MOSS_VAE, image_model_info)  # noqa: F401
 
-# Pixal3D native single-image pipeline (official Comfy-Org template).
-PIXAL_REPO = "Comfy-Org/Pixal3D"
-PIXAL_FILES = [
-    (PIXAL_REPO, "diffusion_models", "pixal3d_int8_convrot.safetensors"),
-    (PIXAL_REPO, "clip_vision", "dino_v3_L_naf_fp32.safetensors"),
-    (PIXAL_REPO, "vae", "trellis_2_shape_vae_bf16.safetensors"),
-    (PIXAL_REPO, "vae", "trellis_2_texture_vae_bf16.safetensors"),
-    ("Comfy-Org/MoGe", "geometry_estimation", "moge_2_vitl_normal_fp16.safetensors"),
-    ("Comfy-Org/BiRefNet", "background_removal", "birefnet.safetensors"),
-]
-
-
-def pixal_model_info():
-    return {
-        "unet": PIXAL_FILES[0][2],
-        "sampler": "euler",
-        "steps": [12, 20, 12, 12],
-        "shape_vae": PIXAL_FILES[2][2],
-        "texture_vae": PIXAL_FILES[3][2],
-    }
-
-
 FPS = 24
 
 RESOLUTIONS = {"544p": 960 * 544, "768p": 1344 * 768}

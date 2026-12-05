@@ -7,7 +7,7 @@ from engine_errors import MemoryPressure
 
 log = logging.getLogger("h3.memory")
 MIB = 1024**2
-EXTERNAL_TASKS = {"pixal3d", "audio_cpp", "audio_tools"}
+EXTERNAL_TASKS = {"pixal3d", "trellis2", "audio_cpp", "audio_tools"}
 
 
 def is_memory_error(exc, mm=None):

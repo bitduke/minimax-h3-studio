@@ -114,6 +114,30 @@ class ModelProvisionTest(APIAppTestCase):
             first = (await response.json())["files"][0]
             self.assertRegex(first["download_url"], rf"^https://{re.escape(host)}/Soul-AILab/SoulX-Singer/resolve/[a-f0-9]{{40}}/model-svc\.pt$")
 
+    async def test_trellis_reuses_pixal_dependencies_and_requires_its_own_variant(self):
+        self.put("pixal3d")
+        self.put("trellis2-int8", leave_first_missing=True)
+        for key, model_file in (
+            ("trellis2-int8", "trellis_2_int8_convrot.safetensors"),
+            ("trellis2-bf16", "trellis_2_bf16.safetensors"),
+        ):
+            info = self.manager.view(key, probe=False)
+            self.assertEqual([row["name"] for row in info["files"] if not row["ready"]], [model_file])
+            response = await self.client.post("/api/jobs", data=self.form(mesh_model=key))
+            self.assertEqual(response.status, 409)
+            self.assertEqual((await response.json())["models_url"], f"/models#{key}")
+        self.assertEqual(list(self.settings.uploads.iterdir()), [])
+
+        self.put("trellis2-int8")
+        self.assertEqual(self.manager.view("trellis2-bf16", probe=False)["status"], "missing")
+        response = await self.client.post("/api/jobs", data=self.form(mesh_model="trellis2-int8"))
+        self.assertEqual(response.status, 201, await response.text())
+        job = await response.json()
+        self.assertEqual(job["mode"], "i23d")
+        self.assertEqual(job["mesh_model"], "trellis2-int8")
+        self.assertEqual(job["mesh_options"]["mesh_model"], "trellis2-int8")
+        self.assertEqual(job["models"]["unet"], "trellis_2_int8_convrot.safetensors")
+
     async def test_storage_counts_shared_files_and_partial_allocations_once(self):
         shared = self.put("video-fasth3-v2")
         alias = self.put("moss", leave_first_missing=True)

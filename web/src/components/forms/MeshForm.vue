@@ -6,16 +6,19 @@ import ImageDrop from '../ImageDrop.vue'
 const props = defineProps({ mesh: Object, ready: Boolean })
 const emit = defineEmits(['created'])
 const meshFile = ref(null)
-const draft = useDraft('mesh', { meshResolution: 1024, textureSize: 2048, removeBackground: true })
-const { meshResolution, textureSize, removeBackground } = toRefs(draft)
+const draft = useDraft('mesh', { meshModel: '', meshResolution: 1024, textureSize: 2048, removeBackground: true })
+const { meshModel, meshResolution, textureSize, removeBackground } = toRefs(draft)
+const selectedModel = computed(() => props.mesh?.choices?.find(({ id }) => id === meshModel.value)?.id
+  || props.mesh?.default_model || 'pixal3d')
 const { seed, submitting, error, send } = useJobSubmission(emit)
 const canSubmit = computed(() => props.ready && !submitting.value && !!meshFile.value)
 function submit() {
-  if (canSubmit.value) return send({ kind: '3d', image: meshFile.value, mesh_resolution: meshResolution.value,
+  if (canSubmit.value) return send({ kind: '3d', image: meshFile.value, mesh_model: selectedModel.value, mesh_resolution: meshResolution.value,
     texture_size: textureSize.value, remove_background: removeBackground.value })
 }
 async function reuse(job, { withSeed = true } = {}) {
   try {
+    meshModel.value = job.mesh_model || 'pixal3d'
     meshResolution.value = job.mesh_options?.resolution || 1024
     textureSize.value = job.mesh_options?.texture_size || 2048
     removeBackground.value = job.mesh_options?.remove_background ?? true
@@ -36,6 +39,12 @@ defineExpose({ reuse, useAs3D })
         <label class="field-label">Source image<span class="aside">One object, fully visible</span></label>
         <ImageDrop v-model="meshFile" label="3D source image" placeholder="Drop an image or click to choose" />
         <p class="help">Use a clear photo or illustration of a single object. Transparent PNGs work too.</p>
+      </div>
+      <div v-if="mesh?.choices?.length > 1" class="field">
+        <label for="mesh-model" class="field-label">Model</label>
+        <select id="mesh-model" class="input" :value="selectedModel" @change="meshModel = $event.target.value">
+          <option v-for="choice in mesh.choices" :key="choice.id" :value="choice.id">{{ choice.label }}</option>
+        </select>
       </div>
       <div class="field">
         <span class="field-label">Geometry detail</span>

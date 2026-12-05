@@ -1,14 +1,26 @@
-"""Native ComfyUI Pixal3D: image → structure → shape cascade → PBR GLB.
+"""Native ComfyUI image to 3D: image → structure → shape cascade → PBR GLB.
 
 Based on Comfy-Org/workflow_templates/3d_pixal3d_trellis2_image_to_model.json.
 Uses the resident engine's worker, cancellation, DynamicVRAM and per-node cleanup.
 """
 
+from dataclasses import dataclass
 import time
 
 from engine_errors import Canceled
-from model_catalog import PIXAL_FILES, pixal_model_info
+from mesh_models import MESH_MODELS, MESH_SHARED, MESH_STEPS, PIXAL3D, PIXAL_CAMERA, mesh_model_info
 from .media import load_image
+
+
+@dataclass
+class MeshRuntime:
+    vision: object
+    shape_vae: object
+    texture_vae: object
+    key: str | None = None
+    diffusion: object = None
+    camera: object = None
+    background: object = None
 
 
 def generate_3d(
@@ -22,6 +34,7 @@ def generate_3d(
     texture_size,
     remove_background,
     on_progress,
+    mesh_model=PIXAL3D,
 ):
     import torch
     from comfy_extras import nodes_trellis2 as t
@@ -43,8 +56,6 @@ def generate_3d(
     )
     from comfy_extras.nodes_save_3d import mesh_item_to_glb_bytes
 
-    engine._cancel = False
-    engine.mm.interrupt_current_processing(False)
     timings = {}
     current = "loading"
 
@@ -91,45 +102,41 @@ def generate_3d(
     try:
         with torch.inference_mode():
             stage("loading")
-            if engine._pixal is None:
-                model = call(
+            if engine._mesh is None:
+                engine._mesh = MeshRuntime(
+                    vision=call(engine.nodes.CLIPVisionLoader().load_clip, clip_name=MESH_SHARED["clip"][2])[0],
+                    shape_vae=call(engine.nodes.VAELoader().load_vae, vae_name=MESH_SHARED["shape_vae"][2])[0],
+                    texture_vae=call(engine.nodes.VAELoader().load_vae, vae_name=MESH_SHARED["texture_vae"][2])[0],
+                )
+            runtime = engine._mesh
+            if runtime.key != mesh_model:
+                if runtime.diffusion is not None:
+                    engine.mm.unload_model_and_clones(runtime.diffusion)
+                    runtime.key = runtime.diffusion = None
+                runtime.diffusion = call(
                     engine.nodes.UNETLoader().load_unet,
-                    unet_name=PIXAL_FILES[0][2],
+                    unet_name=MESH_MODELS[mesh_model]["file"],
                     weight_dtype="default",
                 )[0]
-                vision = call(
-                    engine.nodes.CLIPVisionLoader().load_clip,
-                    clip_name=PIXAL_FILES[1][2],
-                )[0]
-                shape_vae = call(
-                    engine.nodes.VAELoader().load_vae, vae_name=PIXAL_FILES[2][2]
-                )[0]
-                tex_vae = call(
-                    engine.nodes.VAELoader().load_vae, vae_name=PIXAL_FILES[3][2]
-                )[0]
-                moge = call(LoadMoGeModel.execute, model_name=PIXAL_FILES[4][2])[0]
-                engine._pixal = (model, vision, shape_vae, tex_vae, moge, None)
-            model, vision, shape_vae, tex_vae, moge, bg = engine._pixal
+                runtime.key = mesh_model
+            model, shape_vae = runtime.diffusion, runtime.shape_vae
             stage("preprocessing")
             image = load_image(image_path)
             if remove_background:
-                if bg is None:
-                    bg = call(
+                if runtime.background is None:
+                    runtime.background = call(
                         LoadBackgroundRemovalModel.execute,
-                        bg_removal_name=PIXAL_FILES[5][2],
+                        bg_removal_name=MESH_SHARED["background"][2],
                     )[0]
-                    engine._pixal = (model, vision, shape_vae, tex_vae, moge, bg)
-                mask = call(RemoveBackground.execute, bg_removal_model=bg, image=image)[
-                    0
-                ]
+                mask = call(RemoveBackground.execute, bg_removal_model=runtime.background, image=image)[0]
             else:
-                from PIL import Image
+                from PIL import Image, ImageOps
                 import numpy as np
 
                 with Image.open(image_path) as original:
-                    rgba = original.convert("RGBA")
+                    rgba = ImageOps.exif_transpose(original).convert("RGBA")
                     mask = (
-                        torch.from_numpy(np.array(rgba.getchannel("A")).copy())
+                        torch.from_numpy(np.array(rgba.getchannel("A")))
                         .float()
                         .unsqueeze(0)
                         / 255
@@ -145,29 +152,36 @@ def generate_3d(
                 background="#000000",
             )[0]
             engine._save_thumb(image[0], thumb_path)
-            geometry = call(
-                MoGeInference.execute,
-                moge_model=moge,
-                image=image,
-                resolution_level=9,
-                fov_x_degrees=0,
-                batch_size=1,
-                force_projection=True,
-                apply_mask=True,
-                refine_steps=3,
-            )[0]
-            fov = call(
-                MoGeGeometryToFOV.execute,
-                moge_geometry=geometry,
-                axis="horizontal",
-                unit="degrees",
-            )[0]
-            positive, negative = call(
-                t.Pixal3DConditioning.execute,
-                clip_vision_model=vision,
-                image=image,
-                camera_angle_x=fov,
-            )
+            if mesh_model == PIXAL3D:
+                if runtime.camera is None:
+                    runtime.camera = call(LoadMoGeModel.execute, model_name=PIXAL_CAMERA[2])[0]
+                geometry = call(
+                    MoGeInference.execute,
+                    moge_model=runtime.camera,
+                    image=image,
+                    resolution_level=9,
+                    fov_x_degrees=0,
+                    batch_size=1,
+                    force_projection=True,
+                    apply_mask=True,
+                    refine_steps=3,
+                )[0]
+                fov = call(
+                    MoGeGeometryToFOV.execute,
+                    moge_geometry=geometry,
+                    axis="horizontal",
+                    unit="degrees",
+                )[0]
+                positive, negative = call(
+                    t.Pixal3DConditioning.execute,
+                    clip_vision_model=runtime.vision,
+                    image=image,
+                    camera_angle_x=fov,
+                )
+            else:
+                positive, negative = call(t.Trellis2Conditioning.execute, clip_vision_model=runtime.vision, image=image)
+
+            structure_steps, shape_steps, detail_steps, texture_steps = MESH_STEPS
             # Match the official CFG cutoffs/rescale and sigma shift for each stage.
             structure_model = call(
                 CFGOverride.execute,
@@ -194,7 +208,7 @@ def generate_3d(
 
             stage("structure")
             latent = call(t.EmptyTrellis2LatentStructure.execute, batch_size=1)[0]
-            latent = sample(structure_model, positive, negative, latent, 12, 7.5)
+            latent = sample(structure_model, positive, negative, latent, structure_steps, 7.5)
             voxel = call(
                 t.VaeDecodeStructureTrellis2.execute,
                 samples=latent,
@@ -208,7 +222,7 @@ def generate_3d(
                 negative=negative,
                 voxel=voxel,
             )
-            latent = sample(shape_model, pos, neg, latent, 20, 7.5)
+            latent = sample(shape_model, pos, neg, latent, shape_steps, 7.5)
             stage("shape_detail")
             pos, neg, latent = call(
                 t.Trellis2UpsampleStage.execute,
@@ -218,7 +232,7 @@ def generate_3d(
                 vae=shape_vae,
                 target_resolution=resolution,
             )
-            latent = sample(shape_model, pos, neg, latent, 12, 7.5, "simple")
+            latent = sample(shape_model, pos, neg, latent, detail_steps, 7.5, "simple")
             mesh, subdivides = call(
                 t.VaeDecodeShapeTrellis.execute, samples=latent, vae=shape_vae
             )
@@ -229,11 +243,11 @@ def generate_3d(
                 negative=neg,
                 shape_latent=latent,
             )
-            tex_latent = sample(texture_model, pos, neg, tex_latent, 12, 1)
+            tex_latent = sample(texture_model, pos, neg, tex_latent, texture_steps, 1)
             colors = call(
                 t.VaeDecodeTextureTrellis.execute,
                 samples=tex_latent,
-                vae=tex_vae,
+                vae=runtime.texture_vae,
                 shape_subdivides=subdivides,
             )[0]
             stage("meshing")
@@ -287,7 +301,7 @@ def generate_3d(
             stage("saving")
             data = mesh_item_to_glb_bytes(mesh, 0)
             if not data:
-                raise ValueError("Pixal3D produced an empty mesh")
+                raise ValueError(f"{MESH_MODELS[mesh_model]['label']} produced an empty mesh")
             # Publish only complete assets.
             part = model_path.with_suffix(".glb.part")
             part.write_bytes(data)
@@ -300,7 +314,7 @@ def generate_3d(
                 "texture_size": texture_size,
                 "remove_background": remove_background,
                 "remesh": {"mode": "solid", "resolution": 768},
-                "models": pixal_model_info(),
+                "models": mesh_model_info(mesh_model),
             }
     except engine.mm.InterruptProcessingException:
         raise Canceled()

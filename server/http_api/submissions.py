@@ -38,7 +38,7 @@ def common_fields(form):
         raise ValueError(f"unknown kind {kind}")
     if kind == "remove_background":
         return kind, {"prompt": "Remove background"}
-    default_prompts = {"3d": "Pixal3D image to 3D", "asr": "Transcription",
+    default_prompts = {"3d": "Image to 3D", "asr": "Transcription",
                        "cover": "Song cover", "audio_edit": "Audio edit"}
     prompt = (form.get("prompt") or default_prompts.get(kind, "")).strip()
     if not prompt:

@@ -11,9 +11,10 @@ from engine_errors import Canceled
 from runtime_memory import MemoryPolicy
 from audio_runtime import AudioCppPool
 from audio_catalog import native_id as audio_native_id
+from mesh_models import PIXAL3D
 from pipelines import audio_cpp, audio_tools
 from model_catalog import AUDIO_VAE, CLIP, LORAS, VIDEO_VAE, unet_file
-from pipelines import background, video, picture, music, relayvsr, pixal, media
+from pipelines import background, video, picture, music, relayvsr, mesh, media
 
 
 class H3Engine:
@@ -30,7 +31,7 @@ class H3Engine:
         self._picture_model = self._picture_models = None
         self._music = None
         self._relayvsr = None
-        self._pixal = None
+        self._mesh = None
         self._background = None
         self._cancel = False
         self.audio_cpp = AudioCppPool(audio_settings.audio_root, audio_settings.data / "audio_cpp",
@@ -135,7 +136,7 @@ class H3Engine:
         self.memory.reset()
         self._models.clear()
         self.base = self.unet = self.family = None
-        self._moss = self._music = self._relayvsr = self._pixal = None
+        self._moss = self._music = self._relayvsr = self._mesh = None
         self._background = None
         self._picture_model = self._picture_models = None
         self.mm.unload_all_models()
@@ -348,9 +349,10 @@ class H3Engine:
     def _save_thumb(self, frame, path):
         return media._save_thumb(frame=frame, path=path)
 
-    def generate_3d(self, **kwargs):
-        self._prepare_task(("pixal3d",))
-        return pixal.generate_3d(self, **kwargs)
+    def generate_3d(self, *, mesh_model=PIXAL3D, **kwargs):
+        task = (PIXAL3D,) if mesh_model == PIXAL3D else ("trellis2", mesh_model)
+        self._prepare_task(task)
+        return mesh.generate_3d(self, mesh_model=mesh_model, **kwargs)
 
     def remove_background(self, *, model, **kwargs):
         self._prepare_task(("background", model))

@@ -13,6 +13,7 @@ from audio_catalog import ASR_MODELS, AUDIO_WEIGHTS, NATIVE_MODELS, SPEECH_MODEL
 from audio_tools_catalog import AUK, FILES, SOULX, TOOLS, runtime_installed as tool_runtime_installed
 from image_models import IMAGE_MODELS
 from background_models import MODELS as BACKGROUND_MODELS
+from mesh_models import MESH_MODELS, MESH_SHARED, PIXAL3D, PIXAL_CAMERA
 from model_catalog import AUDIO_VAE, CLIP, LORAS, RELAYVSR_MODELS, VIDEO_VAE, unet_file
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
@@ -24,7 +25,11 @@ from model_download import fetch_file, remote_size
 ACTIVE = {"queued", "downloading", "pausing"}
 HF_SOURCES = {"hf-mirror": "https://hf-mirror.com", "huggingface": "https://huggingface.co"}
 DEFAULT_HF_SOURCE = "hf-mirror"
-KNOWN_SIZES = BACKGROUND_SIZES | {Path(weight["target"]).name: weight["size"] for weight in AUDIO_WEIGHTS.values()}
+KNOWN_SIZES = (
+    BACKGROUND_SIZES
+    | {model["file"]: model["size"] for model in MESH_MODELS.values() if "size" in model}
+    | {Path(weight["target"]).name: weight["size"] for weight in AUDIO_WEIGHTS.values()}
+)
 
 
 log = logging.getLogger("h3.models")
@@ -95,7 +100,11 @@ def bundles():
         add(key, model["label"], "Image", tuple(model[name] for name in ("unet", "clip", "vae")))
     for key, model in BACKGROUND_MODELS.items():
         add(key, f"BiRefNet v2 {model['label']}", "Image", (model["file"],))
-    add("pixal3d", "Pixal3D", "3D", [asset[4] for asset in assets if asset[0] == "pixal3d"])
+    for key, model in MESH_MODELS.items():
+        files = (model["file"], *(asset[2] for asset in MESH_SHARED.values()))
+        if key == PIXAL3D:
+            files += (PIXAL_CAMERA[2],)
+        add(key, model["label"], "3D", files)
     add("minimax-music-3", "MiniMax Music 3", "Audio", [asset[4] for asset in assets if asset[0] == "music"])
     add(SOULX, "SoulX-Singer-SVC", "Audio", tool=SOULX)
     add(AUK, "AuK-Flash", "Audio", tool=AUK)
@@ -129,7 +138,7 @@ def job_bundle(job):
     if mode == "t2m":
         return "minimax-music-3"
     if mode == "i23d":
-        return "pixal3d"
+        return job.get("mesh_model") or (job.get("mesh_options") or {}).get("mesh_model") or PIXAL3D
     return TOOLS.get(mode) or VIDEO_KEYS.get(job.get("lora"))
 
 

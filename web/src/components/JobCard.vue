@@ -200,7 +200,7 @@ onBeforeUnmount(() => observer?.disconnect())
           </button>
           <template v-else>
             <a v-for="(url, format) in job.transcript_urls || {}" :key="format" class="btn small" :href="url" :download="`transcript_${job.id}.${format === 'words' ? 'words.json' : format}`"><PhDownloadSimple :size="14" />{{ format === 'words' ? 'Words JSON' : format.toUpperCase() }}</a>
-            <a v-if="job.model_3d_url" class="btn small" :href="job.model_3d_url" :download="`pixal3d_${job.id}.glb`"><PhDownloadSimple :size="14" />GLB</a>
+            <a v-if="job.model_3d_url" class="btn small" :href="job.model_3d_url" :download="`${job.mesh_model || 'pixal3d'}_${job.id}.glb`"><PhDownloadSimple :size="14" />GLB</a>
             <a v-if="job.video_url" class="btn small" :href="job.video_url" :download="`h3_${job.id}.mp4`">
               <PhDownloadSimple :size="14" />Download
             </a>

@@ -11,6 +11,7 @@ from background_models import DEFAULT_MODEL as DEFAULT_BACKGROUND_MODEL, MODELS 
 from audio_tools_catalog import presets as audio_tools_presets
 from audio_catalog import SPEECH_MODELS, ASR_MODELS, LANGUAGES, OMNI_INSTRUCTION_GROUPS
 from job_forms.audio import base_options, media_upload
+from mesh_models import MESH_MODELS, PIXAL3D, mesh_model_info
 from model_catalog import (
     ASPECT_RATIOS,
     DEFAULT_LORAS,
@@ -32,7 +33,6 @@ from model_catalog import (
     image_size,
     model_info,
     music_model_info,
-    pixal_model_info,
     upscale_model_info,
 )
 from model_provision import ACTIVE, BUNDLES, DEFAULT_HF_SOURCE, HF_SOURCES, ModelRequired
@@ -47,6 +47,7 @@ async def health(request):
     worker = request.app["worker"]
     settings = request.app["settings"]
     environment = request.app.get("environment")
+    mesh_key = getattr(getattr(worker.engine, "_mesh", None), "key", None)
     return web.json_response(
         {
             "state": worker.state,
@@ -61,12 +62,11 @@ async def health(request):
                 for attr, label in (
                     ("_picture_models", IMAGE_MODELS.get(getattr(worker.engine, "_picture_model", None), {}).get("label", "Picture model")),
                     ("_music", "MiniMax Music 3"),
-                    ("_pixal", "Pixal3D"),
                     ("_background", "BiRefNet v2"),
                     ("_relayvsr", "RelayVSR"),
                 )
                 if getattr(worker.engine, attr, None) is not None
-            ],
+            ] + ([MESH_MODELS[mesh_key]["label"]] if mesh_key else []),
             "queued": len(request.app["store"].queued_ids()),
             "dictating": worker.dictating,
             "model_downloads": request.app["models"] is not None,
@@ -146,7 +146,9 @@ async def presets(request):
             "mesh": {
                 "resolutions": [1024, 1536],
                 "texture_sizes": [1024, 2048, 4096],
-                "models": pixal_model_info(),
+                "models": mesh_model_info(),
+                "default_model": PIXAL3D,
+                "choices": [{"id": key, "label": model["label"]} for key, model in MESH_MODELS.items()],
             },
             "image": {
                 "sizes": {a: image_size(r) for a, r in ASPECT_RATIOS.items()},

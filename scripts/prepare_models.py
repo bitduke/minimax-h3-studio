@@ -3,7 +3,7 @@
 
 The file list comes from server/model_catalog.py (base DiTs, text encoder, VAEs and
 every entry in LORAS, including FastH3 bases, plus the image_models.py catalog,
-MiniMax Music 3, upscalers and Pixal3D), plus audio_catalog.py for native speech/ASR,
+MiniMax Music 3 and upscalers), mesh_models.py for image to 3D, and audio_catalog.py for native speech/ASR,
 so adding a LoRA there is enough for it to be prepared.
 Run it in the Studio container to use the configured model mounts.
 
@@ -28,7 +28,6 @@ sys.path.insert(0, str(ROOT / "server"))
 from model_catalog import (  # noqa: E402
     AUDIO_VAE,
     CLIP,
-    PIXAL_FILES,
     LORAS,
     RELAYVSR_CHECKSUMS,
     RELAYVSR_MODELS,
@@ -47,6 +46,7 @@ from model_catalog import (  # noqa: E402
 
 from image_models import IMAGE_FILES, IMAGE_CHECKSUMS
 import background_models as background
+from mesh_models import MESH_MODELS, MESH_SHARED, PIXAL3D, PIXAL_CAMERA, TRELLIS_INT8, TRELLIS_BF16, TRELLIS_REPO, TRELLIS_REVISION
 from audio_catalog import AUDIO_GROUPS, AUDIO_CHECKSUMS, audio_manifest
 from model_download import fetch_file
 
@@ -62,7 +62,10 @@ GROUPS = (
     "image",
     "music",
     "relayvsr",
-    "pixal3d",
+    PIXAL3D,
+    "trellis2",
+    TRELLIS_INT8,
+    TRELLIS_BF16,
     "klein",
     "qwen-image",
     "ming-image",
@@ -74,7 +77,9 @@ GROUPS = (*GROUPS, *AUDIO_GROUPS)
 LORA_CHECKSUMS = {v["file"]: v["sha256"] for v in LORAS.values() if v.get("sha256")}
 BACKGROUND_SIZES = {model["file"]: model["size"] for model in background.MODELS.values()}
 BACKGROUND_CHECKSUMS = {model["file"]: model["sha256"] for model in background.MODELS.values()}
-CHECKSUMS = IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS | BACKGROUND_CHECKSUMS
+MESH_CHECKSUMS = {model["file"]: model["sha256"] for model in MESH_MODELS.values() if "sha256" in model}
+CHECKSUMS = IMAGE_CHECKSUMS | AUDIO_CHECKSUMS | LORA_CHECKSUMS | RELAYVSR_CHECKSUMS | BACKGROUND_CHECKSUMS | MESH_CHECKSUMS
+REPO_REVISIONS = {background.REPO: background.REVISION, TRELLIS_REPO: TRELLIS_REVISION}
 
 
 def manifest():
@@ -134,9 +139,11 @@ def manifest():
             ("relayvsr", RELAYVSR_REPO, f"diffusion_models/{files['unet']}", "diffusion_models", files["unet"]),
             ("relayvsr", RELAYVSR_REPO, f"vae/{files['vae']}", "vae", files["vae"]),
         ]
-    items += [
-        ("pixal3d", repo, f"{sub}/{name}", sub, name) for repo, sub, name in PIXAL_FILES
-    ]
+    items += [(key, model["repo"], f"diffusion_models/{model['file']}", "diffusion_models", model["file"])
+              for key, model in MESH_MODELS.items()]
+    items += [("mesh-shared", repo, f"{sub}/{name}", sub, name) for repo, sub, name in MESH_SHARED.values()]
+    repo, sub, name = PIXAL_CAMERA
+    items.append((PIXAL3D, repo, f"{sub}/{name}", sub, name))
     items += IMAGE_FILES
     items += [
         ("birefnet-v2", background.REPO, f"{background.FOLDER}/{name}", background.FOLDER, name)
@@ -187,7 +194,7 @@ def asset_urls(item, *, hf_endpoint=None):
     _, repo, path, _, _, _ = item
     if repo.startswith("https://"):
         return [repo]
-    revision = background.REVISION if repo == background.REPO else "main"
+    revision = REPO_REVISIONS.get(repo, "main")
     urls = [hf_url(repo, path, revision, endpoint=hf_endpoint)]
     if hf_endpoint is None and (os.environ.get("H3_MODEL_SOURCE") or "").lower() == "modelscope":
         urls.insert(0, f"https://www.modelscope.cn/models/{repo}/resolve/master/{path}")
@@ -240,12 +247,20 @@ def main():
     p.add_argument("--list", action="store_true", help="print the files and exit")
     args = p.parse_args()
 
+    only, skip = set(args.only or ()), set(args.skip)
+    for selection in (only, skip):
+        if "trellis2" in selection:
+            selection.update((TRELLIS_INT8, TRELLIS_BF16))
+    if (only & MESH_MODELS.keys()) - skip:
+        only.add("mesh-shared")
+    if MESH_MODELS.keys() <= skip:
+        skip.add("mesh-shared")
     items = [
         it
         for it in manifest()
-        if it[0] not in args.skip
-        and it[5] not in args.skip
-        and (not args.only or it[0] in args.only or it[5] in args.only)
+        if it[0] not in skip
+        and it[5] not in skip
+        and (not only or it[0] in only or it[5] in only)
     ]
 
     if args.list:

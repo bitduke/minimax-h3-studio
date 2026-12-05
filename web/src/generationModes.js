@@ -17,7 +17,7 @@ export const generationModes = [
   { id: 'speech-voxcpm2', family: 'speech', audioModel: 'voxcpm2', group: 'SPEECH', label: 'VoxCPM2', model: 'Generate / clone / design', short: 'VX', icon: PhMicrophone },
   { id: 'speech-omnivoice', family: 'speech', audioModel: 'omnivoice', group: 'SPEECH', label: 'OmniVoice', model: 'Multilingual · Generate / clone / design', short: 'OV', icon: PhMicrophone },
   { id: 'asr-qwen3_asr', family: 'asr', audioModel: 'qwen3_asr', group: 'TRANSCRIBE', label: 'Qwen3-ASR', model: '1.7B · Aligned word timing', short: 'QA', icon: PhTextAlignLeft },
-  { id: 'i23d', family: 'mesh', group: '3D', label: 'Image to 3D', model: 'Pixal3D', icon: PhCube },
+  { id: 'i23d', family: 'mesh', group: '3D', label: 'Image to 3D', model: 'Pixal3D / TRELLIS.2', icon: PhCube },
 ]
 export function initialMode() {
   try {
